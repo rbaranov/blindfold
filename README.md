@@ -12,7 +12,7 @@ Blindfold runs on macOS today. Windows comes next, then Linux and servers.
 
 The demo video of the Build Day prototype, under two minutes: [on Google Drive](https://drive.google.com/file/d/1T3fnNHO043kKn4KYFPLJ813D4OASU-QM/view?usp=sharing).
 
-How it is built, where its limits are and how to check it step by step: [docs/spec.md](docs/spec.md).
+How it is built, where its limits are and how to check it step by step: [docs/spec.md](docs/spec.md). How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Install
 
@@ -162,3 +162,7 @@ cargo test
 ```
 
 The tests work with a key from a file (`BLINDFOLD_KEY_FILE`) and a separate folder (`BLINDFOLD_HOME`); in this mode answers from environment variables stand in for Touch ID. A vault whose key is in the Keychain does not accept them.
+
+## Author
+
+Blindfold is made by [Roman Baranov](https://github.com/rbaranov), founder of [Uniqore.ai](https://uniqore.ai).
