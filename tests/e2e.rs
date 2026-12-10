@@ -557,12 +557,54 @@ fn form_fields_are_filled_only_on_the_approved_site() {
         &[("BLINDFOLD_TEST_INPUT", "typed-by-owner-4411")],
     );
     assert!(!err, "{text}");
+    // A value that is not secret is asked for in the open and stays visible to sessions;
+    // form data asked for as personal stays hidden; an unknown kind is refused.
+    let (err, text) = w.tool(
+        "ask_owner",
+        json!({"ref": "bf://company/email", "prompt": "The company's email", "kind": "visible"}),
+        &[("BLINDFOLD_TEST_INPUT", "billing@acme.test")],
+    );
+    assert!(!err, "{text}");
+    let (err, text) = w.tool(
+        "ask_owner",
+        json!({"ref": "bf://company/tax-id", "prompt": "The company's tax ID", "kind": "personal"}),
+        &[("BLINDFOLD_TEST_INPUT", "tax-id-55120077")],
+    );
+    assert!(!err, "{text}");
+    let (err, text) = w.tool(
+        "ask_owner",
+        json!({"ref": "bf://company/other", "prompt": "Anything", "kind": "public"}),
+        &[("BLINDFOLD_TEST_INPUT", "whatever")],
+    );
+    assert!(err && text.contains("kind public is not known"), "{text}");
+    let (_, listing) = w.tool("list", json!({}), env);
+    let items: Value = serde_json::from_str(&listing).unwrap();
+    let item = |r: &str| {
+        items["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["ref"] == r)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(
+        item("bf://company/email")["value"],
+        "billing@acme.test",
+        "{listing}"
+    );
+    assert_eq!(item("bf://company/tax-id")["hidden"], true, "{listing}");
+    assert!(
+        item("bf://company/tax-id").get("value").is_none(),
+        "{listing}"
+    );
 
     for v in [
         iban,
         "shown-once-token-55aa77cc",
         "copied-key-91827364",
         "typed-by-owner-4411",
+        "tax-id-55120077",
         "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
     ] {
         w.assert_never_seen(v);
@@ -1569,16 +1611,10 @@ fn a_code_from_mail_goes_into_an_application_window_but_not_a_chat_browser_or_te
         YES,
         None,
     );
-    assert!(
-        ok && out.contains("window of application Acme *"),
-        "{out}"
-    );
+    assert!(ok && out.contains("window of application Acme *"), "{out}");
     let (err, text) = w.tool("mail_code", ask("Acme P308"), env);
     assert!(!err, "{text}");
-    assert_eq!(
-        pasted(),
-        vec![json!({"app": "Acme P308", "value": CODE})]
-    );
+    assert_eq!(pasted(), vec![json!({"app": "Acme P308", "value": CODE})]);
     front("Acme B136");
     let (err, text) = w.tool("mail_code", ask("Acme B136"), env);
     assert!(!err, "{text}");
@@ -1606,13 +1642,7 @@ fn a_code_from_mail_goes_into_an_application_window_but_not_a_chat_browser_or_te
         env,
     );
     assert!(err && text.contains("Chrome"), "{text}");
-    for apps in [
-        "Claude",
-        "Acme *,Claude",
-        "*",
-        "Google Chrome",
-        "Terminal",
-    ] {
+    for apps in ["Claude", "Acme *,Claude", "*", "Google Chrome", "Terminal"] {
         let (ok, _) = w.cli(&["grant", "--refs", "acme/*", "--app", apps], YES, None);
         assert!(!ok, "a grant for «{apps}» is refused");
     }
@@ -1641,15 +1671,12 @@ fn a_code_from_mail_goes_into_an_application_window_but_not_a_chat_browser_or_te
 
     // A stored value into a window: the same rule, by its own grant.
     front("Acme T160");
-    let fill = json!({"app": "Acme T160", "ref": "bf://acme/demo-password", "reason": "demo account"});
+    let fill =
+        json!({"app": "Acme T160", "ref": "bf://acme/demo-password", "reason": "demo account"});
     let (err, _) = w.tool("app_fill", fill.clone(), env);
     assert!(err, "the mail grant does not cover a stored value");
     deny_all(&w);
-    let (ok, out) = w.cli(
-        &["grant", "--refs", "acme/*", "--app", "Acme *"],
-        YES,
-        None,
-    );
+    let (ok, out) = w.cli(&["grant", "--refs", "acme/*", "--app", "Acme *"], YES, None);
     assert!(ok, "{out}");
     let (err, text) = w.tool("app_fill", fill, env);
     assert!(!err, "{text}");
@@ -1693,9 +1720,7 @@ fn key_files_are_found_by_name_and_moved_without_showing_values() {
     let token_file = put(".acme/admin.token", &format!("{admin}\n"));
     let env_file = put(
         "Downloads/acme-prod-app.env-02.12.2026.txt",
-        &format!(
-            "# prod\nPOLAR_ACCESS_TOKEN={polar}\nDATABASE_URL=postgres://u:pw-9911@db/acme\n"
-        ),
+        &format!("# prod\nPOLAR_ACCESS_TOKEN={polar}\nDATABASE_URL=postgres://u:pw-9911@db/acme\n"),
     );
     put(
         "project/node_modules/pkg/.env",
@@ -2005,7 +2030,8 @@ fn the_window_speaks_the_owners_language_and_a_session_still_gets_english() {
         err && english_refusal.contains("is queued"),
         "{english_refusal}"
     );
-    let english_title = "Requests to api.shop.test";
+    // A request opens with a plain sentence; the exact destination is its first line.
+    let english_title = "A session wants to send shop/key in requests to api.shop.test";
 
     let win = Window::start(&w, &[]);
     let (_, state) = win.api(&w, "/api/state", None);
@@ -2016,6 +2042,7 @@ fn the_window_speaks_the_owners_language_and_a_session_still_gets_english() {
         json!([{"code": "en", "name": "English"}, {"code": "ru", "name": ru.name()}])
     );
     assert_eq!(state["pending"][0]["title"], english_title);
+    assert_eq!(state["pending"][0]["lines"][0], "Requests to api.shop.test");
     assert_eq!(win.api(&w, "/api/texts", None).1, json!({}));
 
     // A language Blindfold does not have is refused and changes nothing.
@@ -2032,6 +2059,13 @@ fn the_window_speaks_the_owners_language_and_a_session_still_gets_english() {
     let title = state["pending"][0]["title"].as_str().unwrap();
     assert_eq!(
         title,
+        ru.t(
+            "A session wants to send {names} in requests to {hosts}",
+            &[("names", "shop/key"), ("hosts", "api.shop.test")]
+        )
+    );
+    assert_eq!(
+        state["pending"][0]["lines"][0],
         ru.t("Requests to {hosts}", &[("hosts", "api.shop.test")])
     );
     assert!(cyrillic(title) && title != english_title, "{title}");

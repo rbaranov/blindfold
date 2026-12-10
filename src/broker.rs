@@ -1042,8 +1042,21 @@ impl Broker {
         )
     }
 
-    /// The owner types a value into Blindfold's own hidden box instead of pasting it into the chat.
-    pub fn ask_owner(&self, r: &str, prompt: &str) -> Res<Value> {
+    /// The owner types a value into Blindfold's own box instead of pasting it into the chat.
+    /// `kind` says what the value is: `secret` (the default) and `personal` are hidden from the
+    /// model and typed hidden; `visible` is a value that is not secret (an address, a company's
+    /// name): the owner sees what he types, and sessions see the value in `list`.
+    pub fn ask_owner(&self, r: &str, prompt: &str, kind: Option<&str>) -> Res<Value> {
+        let (kind, hidden) = match kind.unwrap_or("secret") {
+            "secret" => (Kind::Secret, true),
+            "personal" => (Kind::Personal, true),
+            "visible" => (Kind::Personal, false),
+            other => {
+                return Err(format!(
+                    "kind {other} is not known: secret (a password, a key, a token), personal (form data hidden from you) or visible (a value that is not secret)"
+                ));
+            }
+        };
         let r = normalize_ref(r)?;
         if self.store.read()?.items.contains_key(&r) {
             return Err(format!(
@@ -1062,13 +1075,20 @@ impl Broker {
                 "A Claude session asks for a value for bf://{name}.",
                 &[("name", &r)]
             ),
-            lang.t("Only Blindfold will see the value.", &[]),
+            if hidden {
+                lang.t("Only Blindfold will see the value.", &[])
+            } else {
+                lang.t(
+                    "This value is not secret: Claude sessions will see it.",
+                    &[],
+                )
+            },
         );
         let value = self
             .owner
-            .ask_secret(lang, &text)
+            .ask_value(lang, &text, hidden)
             .ok_or("the owner did not enter a value")?;
-        self.put_item(&r, value.trim(), Kind::Secret, true, Some(prompt), None)?;
+        self.put_item(&r, value.trim(), kind, hidden, Some(prompt), None)?;
         self.audit.record(
             "ask_owner",
             std::slice::from_ref(&r),

@@ -55,6 +55,7 @@
     "A Claude session waits for permission. Approve it in the Blindfold window": "Сессия Claude ждёт разрешения. Одобрить можно в окне Blindfold",
     "A Claude session asks for a value for bf://{name}.": "Сессия Claude просит значение для bf://{name}.",
     "Only Blindfold will see the value.": "Значение увидит только Blindfold.",
+    "This value is not secret: Claude sessions will see it.": "Это значение не секретное: сессии Claude его увидят.",
     "give Claude sessions a Blindfold grant": "выдать сессиям Claude разрешение Blindfold",
     "allow Claude sessions: {what} and {count} more": "разрешить сессиям Claude: {what} и ещё {count}",
     "allow Claude sessions: {what}": "разрешить сессиям Claude: {what}",
@@ -196,7 +197,17 @@
     "New recovery code": "Новый код восстановления",
     "A copy is encrypted and opens only with the recovery code. Blindfold shows the code once, in a window of its own, and keeps it nowhere. Pick a folder that leaves this Mac: a cloud drive or an external disk.": "Копия зашифрована и открывается только кодом восстановления. Blindfold показывает код один раз, в своём окне, и нигде его не хранит. Выберите папку, которая уходит с этого Mac: облачный диск или внешний диск.",
     "The records exist only on this Mac. Set up a copy: Settings → Copy of the vault.": "Записи существуют только на этом Mac. Настройте копию: Настройки → Копия хранилища.",
-    "The copy of the vault is behind: see Settings → Copy of the vault.": "Копия хранилища отстала: смотрите Настройки → Копия хранилища."
+    "The copy of the vault is behind: see Settings → Copy of the vault.": "Копия хранилища отстала: смотрите Настройки → Копия хранилища.",
+    "Show": "Показать",
+    "Hide": "Скрыть",
+    "A session wants to give {names} to the program {program}": "Сессия хочет передать {names} программе {program}",
+    "A session wants to send {names} in requests to {hosts}": "Сессия хочет отправлять {names} в запросах к {hosts}",
+    "A session wants to paste {names} into the window of {apps}": "Сессия хочет вставить {names} в окно приложения {apps}",
+    "A session asks Blindfold to enter codes from {senders} mail on {places}": "Сессия просит Blindfold вводить коды из писем {senders} на {places}",
+    "A session wants to fill in {names} on {hosts}": "Сессия хочет ввести {names} на сайте {hosts}",
+    "A session wants to {acts} on {hosts}": "Сессия хочет {acts} на сайте {hosts}",
+    "A session wants to fill in {names} and {acts} on {hosts}": "Сессия хочет ввести {names} и {acts} на сайте {hosts}",
+    "«*» stands for any one argument, «**» for any arguments at the end": "«*» означает любой один аргумент, «**» означает любые аргументы в конце"
   },
   "messages": {
     "the setting was not saved: {e}": "настройка не сохранилась: {e}",

@@ -725,9 +725,10 @@ fn real_main(cli: Cli) -> Res<()> {
                 read_hidden_from_tty("Recovery code (typing is hidden): ")
             } else {
                 let lang = blindfold::lang::system();
-                blindfold::owner::for_source(&source).ask_secret(
+                blindfold::owner::for_source(&source).ask_value(
                     lang,
                     &lang.t("Enter the recovery code of the Blindfold vault copy.", &[]),
+                    true,
                 )
             }
             .ok_or("no recovery code was entered")?;

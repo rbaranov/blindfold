@@ -24,7 +24,9 @@ pub trait Owner {
     fn decide(&self, lang: Lang, text: &str) -> Decision;
     /// `reason` completes the system phrase «blindfold is trying to …».
     fn presence(&self, reason: &str) -> bool;
-    fn ask_secret(&self, lang: Lang, prompt: &str) -> Option<String>;
+    /// The owner types a value. `hidden` hides the typing: a secret is not shown even to the one
+    /// who types it, a value that is not secret (an address, a name) is, so a typo can be seen.
+    fn ask_value(&self, lang: Lang, prompt: &str, hidden: bool) -> Option<String>;
     /// Shows the owner a value that must reach nobody else, and waits until he says he has it.
     /// True only when he did. The value goes neither through a command line nor through the
     /// environment of any process: other programs of the same user can read both.
@@ -108,8 +110,12 @@ impl Owner for Mac {
         touch_id(reason)
     }
 
-    fn ask_secret(&self, lang: Lang, prompt: &str) -> Option<String> {
-        let dialog = "set r to display dialog (item 1 of argv) with title \"Blindfold\" default answer \"\" with hidden answer buttons {item 2 of argv, item 3 of argv} default button 2 cancel button 1 giving up after 300";
+    fn ask_value(&self, lang: Lang, prompt: &str, hidden: bool) -> Option<String> {
+        let dialog = if hidden {
+            "set r to display dialog (item 1 of argv) with title \"Blindfold\" default answer \"\" with hidden answer buttons {item 2 of argv, item 3 of argv} default button 2 cancel button 1 giving up after 300"
+        } else {
+            "set r to display dialog (item 1 of argv) with title \"Blindfold\" default answer \"\" buttons {item 2 of argv, item 3 of argv} default button 2 cancel button 1 giving up after 300"
+        };
         match osascript(
             &[
                 "on run argv",
@@ -250,7 +256,7 @@ impl Owner for Scripted {
     fn presence(&self, _reason: &str) -> bool {
         std::env::var("BLINDFOLD_TEST_PRESENCE").as_deref() == Ok("yes")
     }
-    fn ask_secret(&self, _lang: Lang, _prompt: &str) -> Option<String> {
+    fn ask_value(&self, _lang: Lang, _prompt: &str, _hidden: bool) -> Option<String> {
         std::env::var("BLINDFOLD_TEST_INPUT")
             .ok()
             .filter(|v| !v.is_empty())

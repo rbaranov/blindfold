@@ -176,10 +176,7 @@ mod tests {
             "acme-prod-app"
         );
         assert_eq!(s("/u/Sources/acme-server/.env"), "acme-server");
-        assert_eq!(
-            s("/u/Sources/acme-server/.env.production"),
-            "acme-server"
-        );
+        assert_eq!(s("/u/Sources/acme-server/.env.production"), "acme-server");
     }
 
     #[test]
