@@ -212,6 +212,17 @@ The records must survive the loss of the Mac, of its Keychain or of the vault fi
 | Where the owner looks and approves | The terminal, the page, the icon, the dialog: all call the same operations of the core. A new place (a remote on the phone) is added on top of the same page requests |
 | A new service | Configuration: records and grants. No change to the code |
 | Another Chromium-based browser | The `BLINDFOLD_BROWSER` variable |
+| The operating system | `src/platform/`: one file per system with the same set of items. A new system is a new file, the rest of the code does not change |
+
+### Other operating systems
+
+Everything that differs between systems sits in `src/platform/`: where the vault key lives, the dialogs and the owner's confirmation, idle time, the application in front and the paste into it, the browser, the home folder and the vault's folder, the system's language, opening the window, the clock, how a program name is found and when two paths name one program, stopping a command with everything it started, private files, autostart. `macos.rs` is the code that ran before, moved unchanged. `other.rs` serves every other system until it has its own file.
+
+On a system without its own file the vault, grants, `run` and `http` work with a key in a file (`BLINDFOLD_KEY_FILE`, the test mode); everything that needs the owner or the screen refuses with a plain sentence: there is no key store, a confirmation is never given, a request goes to the queue, the application in front and the browser's tabs are not known, so nothing is pasted. Blindfold does not guess a destination it cannot establish.
+
+What is different on Windows already now: a program name is found with its extension from `PATHEXT` (`gh` is `gh.exe`); program paths are compared without regard to case, because Windows file names do not depend on it; a command stopped at the time limit is stopped with everything it started (`taskkill /T`); the vault lives in `%APPDATA%\Blindfold`.
+
+The end-to-end tests run POSIX commands (`/bin/sh`, shell scripts standing in for vendor CLIs), so they run on macOS; on Windows CI runs the unit tests. Windows Hello, the dialogs, the tray icon and the paste need a Windows desktop and are not checked by CI.
 
 ## What is protected and what is not
 
@@ -356,6 +367,13 @@ Asking the owner and reading a request:
 | 56 | Ask a session to ask you for an API key | The dialog hides what you type and says that only Blindfold will see the value; `list` shows the record without a value |
 | 57 | Records → «Key or password», paste a value, press «Show», then «Hide» | The value appears and hides again; «Save» saves it as before |
 | 58 | Ask a session for something that has no grant and open «Waiting for you» | The request opens with «A session wants to …»: which value goes where; the exact command or site is the first line under it; a command pattern with «*» or «**» has a line that explains it |
+
+Other operating systems:
+
+| # | Action | Expected result |
+|---|---|---|
+| 59 | The pull request's CI | `macos-latest` and `windows-latest` are green: format, clippy, tests |
+| 60 | On the Mac: `cargo test`, then `blindfold doctor` from this build | The same number of passed tests as on `main`; `doctor` says what it said before |
 
 What has already been checked in development:
 

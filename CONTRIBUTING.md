@@ -122,6 +122,7 @@ These rules are the point of the project. A change that weakens one of them is n
 | `src/web.rs`, `src/desk.rs` | A field on a Chrome page and a field in an application window |
 | `src/mail.rs` | A code or a link from a message |
 | `src/scan.rs` | The search for files with keys |
+| `src/platform/` | Everything that differs between operating systems: one file per system |
 | `src/ui.rs`, `src/ui_page.html`, `src/tray.rs` | The owner's page and the menu bar icon |
 | `src/audit.rs`, `src/redact.rs`, `src/otp.rs` | The log, striking values out of text, one-time codes |
 | `src/lang.rs`, `locales/` | The language of what the owner reads: the choice, the translation, one file per language |

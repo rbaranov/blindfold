@@ -484,8 +484,8 @@ fn find_keys(body: &Value) -> Res<Value> {
                 .iter()
                 .find(|(name, _)| *name == place)
                 .ok_or("no such place")?;
-            let home = std::env::var("HOME").map_err(|_| "the home folder is not known")?;
-            PathBuf::from(home).join(sub)
+            let home = crate::platform::home_dir().ok_or("the home folder is not known")?;
+            home.join(sub)
         }
         None => PathBuf::from(body["path"].as_str().map(str::trim).unwrap_or("")),
     };

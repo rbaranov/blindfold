@@ -256,18 +256,7 @@ pub fn system() -> Lang {
         if let Ok(code) = std::env::var("BLINDFOLD_LANG") {
             return first_known(std::iter::once(code));
         }
-        let out = std::process::Command::new("/usr/bin/defaults")
-            .args(["read", "-g", "AppleLanguages"])
-            .output();
-        let text = out
-            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-            .unwrap_or_default();
-        // The answer is a list: ( "en-KZ", "ru-KZ" ).
-        first_known(
-            text.split(['(', ')', ',', '\n'])
-                .map(|p| p.trim().trim_matches('"').to_string())
-                .filter(|p| !p.is_empty()),
-        )
+        first_known(crate::platform::ui_languages().into_iter())
     })
 }
 

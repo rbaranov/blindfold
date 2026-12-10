@@ -26,13 +26,8 @@ pub struct RunOut {
 /// The absolute path the name resolves to, the way a shell would find it. Grants are tied to
 /// this path, so a program of the same name earlier in a different PATH does not inherit them.
 pub fn resolve_program(name: &str, cwd: Option<&Path>) -> Res<String> {
-    let is_exec = |p: &Path| {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::metadata(p)
-            .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
-    };
-    if name.contains('/') {
+    use crate::platform::{executable as is_exec, names_a_path, path_dirs, program_names};
+    if names_a_path(name) {
         let p = PathBuf::from(name);
         let p = if p.is_absolute() {
             p
@@ -52,11 +47,12 @@ pub fn resolve_program(name: &str, cwd: Option<&Path>) -> Res<String> {
             ))
         };
     }
-    let path = std::env::var("PATH").unwrap_or_default();
-    for dir in path.split(':').filter(|d| d.starts_with('/')) {
-        let p = Path::new(dir).join(name);
-        if is_exec(&p) {
-            return Ok(p.display().to_string());
+    for dir in path_dirs() {
+        for file in program_names(name) {
+            let p = dir.join(file);
+            if is_exec(&p) {
+                return Ok(p.display().to_string());
+            }
         }
     }
     Err(format!("program «{name}» is not found in PATH"))
@@ -116,13 +112,12 @@ fn shorten(bytes: Vec<u8>) -> String {
 }
 
 pub fn run(spec: RunSpec) -> Res<RunOut> {
-    use std::os::unix::process::CommandExt;
     let mut c = Command::new(&spec.program);
     c.args(&spec.args)
         .envs(&spec.env)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+        .stderr(Stdio::piped());
+    crate::platform::own_group(&mut c);
     c.stdin(if spec.stdin.is_some() {
         Stdio::piped()
     } else {
@@ -148,11 +143,8 @@ pub fn run(spec: RunSpec) -> Res<RunOut> {
             Ok(Some(s)) => break Some(s),
             Ok(None) if started.elapsed() >= spec.timeout => {
                 timed_out = true;
-                // The child leads its own process group; stop the whole group.
-                let _ = Command::new("/bin/kill")
-                    .args(["-KILL", &format!("-{}", child.id())])
-                    .status();
-                let _ = child.kill();
+                // Stop everything the command started, not only the command.
+                crate::platform::kill_tree(&mut child);
                 break child.wait().ok();
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(40)),

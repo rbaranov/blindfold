@@ -323,7 +323,7 @@ fn real_main(cli: Cli) -> Res<()> {
             Store::init(&dir, &source)?;
             println!("Vault created: {}", Store::vault_path(&dir).display());
             match &source {
-                KeySource::Keychain => println!(
+                KeySource::System => println!(
                     "The key is in the Keychain (item «Blindfold»). macOS will not give it to another program without your consent."
                 ),
                 KeySource::File(p) => println!(
@@ -334,7 +334,7 @@ fn real_main(cli: Cli) -> Res<()> {
             Ok(())
         }
         Cmd::SelftestKeychain { other } => selftest_keychain(other),
-        Cmd::Autostart { mode } => autostart(&mode),
+        Cmd::Autostart { mode } => blindfold::platform::autostart(&mode),
         Cmd::SelftestRead => {
             println!("{}", String::from_utf8_lossy(&keys::selftest::get()?));
             Ok(())
@@ -910,7 +910,6 @@ fn doctor_mail(reference: &str) -> Res<()> {
 
 fn doctor(source: &KeySource, touch: bool) -> Res<()> {
     use blindfold::owner::Owner;
-    use blindfold::web::Browser;
     let dir = home();
     let mark = |ok: bool| if ok { "yes" } else { "NO" };
     println!(
@@ -934,102 +933,36 @@ fn doctor(source: &KeySource, touch: bool) -> Res<()> {
     );
     println!(
         "The owner's confirmation (Touch ID or password) is available: {}",
-        mark(blindfold::owner::presence_available())
+        mark(blindfold::platform::presence_available())
     );
     if touch {
         println!("Waiting for Touch ID…");
         println!(
             "Confirmation received: {}",
-            mark(blindfold::owner::Mac.presence(
+            mark(blindfold::platform::SystemOwner.presence(
                 &blindfold::lang::system().t("check the owner's confirmation for Blindfold", &[])
             ))
         );
     }
-    let chrome = blindfold::web::Chrome::default();
-    match chrome.tabs() {
-        Err(e) => println!("Browser {}: {e}", chrome.app),
-        Ok(tabs) => {
-            println!("Browser {}: tabs seen: {}", chrome.app, tabs.len());
-            match tabs.iter().find(|t| t.url.starts_with("http")) {
-                None => {
-                    println!("Filling fields by selector: cannot be checked, no page is open")
+    #[cfg(target_os = "macos")]
+    {
+        use blindfold::web::Browser;
+        let chrome = blindfold::platform::Chrome::default();
+        match chrome.tabs() {
+            Err(e) => println!("Browser {}: {e}", chrome.app),
+            Ok(tabs) => {
+                println!("Browser {}: tabs seen: {}", chrome.app, tabs.len());
+                match tabs.iter().find(|t| t.url.starts_with("http")) {
+                    None => {
+                        println!("Filling fields by selector: cannot be checked, no page is open")
+                    }
+                    Some(t) => match chrome.exec(t, "'ok'") {
+                        Ok(_) => println!("Filling fields by selector: works"),
+                        Err(e) => println!("Filling fields by selector: does not work. {e}"),
+                    },
                 }
-                Some(t) => match chrome.exec(t, "'ok'") {
-                    Ok(_) => println!("Filling fields by selector: works"),
-                    Err(e) => println!("Filling fields by selector: does not work. {e}"),
-                },
             }
         }
     }
     Ok(())
-}
-
-const AGENT_LABEL: &str = "ai.blindfold.ui";
-
-/// A LaunchAgent that starts `blindfold ui` at login and now.
-fn autostart(mode: &str) -> Res<()> {
-    let home_dir = std::env::var("HOME").map_err(|_| "there is no HOME variable".to_string())?;
-    let plist = std::path::PathBuf::from(&home_dir)
-        .join("Library/LaunchAgents")
-        .join(format!("{AGENT_LABEL}.plist"));
-    let uid = String::from_utf8_lossy(
-        &std::process::Command::new("/usr/bin/id")
-            .arg("-u")
-            .output()
-            .map_err(|e| e.to_string())?
-            .stdout,
-    )
-    .trim()
-    .to_string();
-    let launchctl = |args: &[&str]| {
-        std::process::Command::new("/bin/launchctl")
-            .args(args)
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    };
-    match mode {
-        "status" => {
-            println!(
-                "Autostart of the Blindfold window: {}",
-                if plist.exists() { "on" } else { "off" }
-            );
-            Ok(())
-        }
-        "on" => {
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let text = format!(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>{AGENT_LABEL}</string>\n<key>ProgramArguments</key><array><string>{}</string><string>ui</string><string>--no-open</string></array>\n<key>RunAtLoad</key><true/>\n<key>ProcessType</key><string>Interactive</string>\n</dict></plist>\n",
-                exe.display()
-            );
-            std::fs::create_dir_all(plist.parent().unwrap()).map_err(|e| e.to_string())?;
-            std::fs::write(&plist, text)
-                .map_err(|e| format!("{} was not written: {e}", plist.display()))?;
-            let _ = launchctl(&["bootout", &format!("gui/{uid}/{AGENT_LABEL}")]);
-            if !launchctl(&[
-                "bootstrap",
-                &format!("gui/{uid}"),
-                &plist.display().to_string(),
-            ]) {
-                return Err(
-                    "macOS did not accept the autostart; the file is written, the window will start at the next login"
-                        .into(),
-                );
-            }
-            println!(
-                "Autostart is on: the Blindfold window starts at login and is already running."
-            );
-            Ok(())
-        }
-        "off" => {
-            let _ = launchctl(&["bootout", &format!("gui/{uid}/{AGENT_LABEL}")]);
-            if plist.exists() {
-                std::fs::remove_file(&plist).map_err(|e| e.to_string())?;
-            }
-            println!("Autostart is off.");
-            Ok(())
-        }
-        _ => Err("say on, off or status".into()),
-    }
 }

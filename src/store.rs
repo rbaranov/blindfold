@@ -15,10 +15,7 @@ pub fn home() -> PathBuf {
     if let Some(h) = std::env::var_os("BLINDFOLD_HOME").filter(|h| !h.is_empty()) {
         return PathBuf::from(h);
     }
-    let base = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("Library/Application Support/Blindfold")
+    crate::platform::data_dir()
 }
 
 pub struct Store {
@@ -235,8 +232,7 @@ impl Store {
 }
 
 fn set_dir_private(dir: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    crate::platform::private_dir(dir);
 }
 
 #[cfg(test)]
