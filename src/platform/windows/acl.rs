@@ -5,8 +5,8 @@ use crate::Res;
 use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::{
     ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW, SDDL_REVISION_1,
-    SE_FILE_OBJECT, SetNamedSecurityInfoW,
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW, GetSecurityInfo,
+    SDDL_REVISION_1, SE_FILE_OBJECT, SE_KERNEL_OBJECT, SetNamedSecurityInfoW,
 };
 use windows::Win32::Security::{
     ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, GetTokenInformation,
@@ -111,7 +111,7 @@ pub fn current_user() -> Res<String> {
     token_user(super::wide::raw(&token))
 }
 
-const SYSTEM: &str = "S-1-5-18";
+pub const SYSTEM: &str = "S-1-5-18";
 const ADMINISTRATORS: &str = "S-1-5-32-544";
 
 /// The owner and the access list of a file or folder, as SDDL.
@@ -147,6 +147,32 @@ pub fn sddl_of(path: &std::path::Path) -> Res<String> {
     unsafe { LocalFree(Some(HLOCAL(sd.0))) };
     r.map_err(|e| e.to_string())?;
     Ok(unsafe { take_local(text) })
+}
+
+/// The owner of an open object. Only `SYSTEM` and holders of the restore privilege can make
+/// an object owned by `SYSTEM`; an ordinary program of the owner's account cannot.
+pub fn owner_of_handle(h: HANDLE) -> Res<String> {
+    let mut owner = PSID::default();
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `owner` points into `sd`, which is freed after the SID is read.
+    let err = unsafe {
+        GetSecurityInfo(
+            h,
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            None,
+            None,
+            Some(&mut sd),
+        )
+    };
+    if err.is_err() {
+        return Err("the owner of the pipe is unknown".into());
+    }
+    let text = unsafe { sid_text(owner) };
+    unsafe { LocalFree(Some(HLOCAL(sd.0))) };
+    text
 }
 
 fn owner_of(path: &std::path::Path) -> Res<String> {

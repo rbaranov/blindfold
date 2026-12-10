@@ -114,6 +114,7 @@ fn the_service_holds_the_vault_and_starts_commands_as_the_owner() {
     // The folder: SYSTEM and administrators only, nothing inherited.
     let data = PathBuf::from(std::env::var("ProgramData").unwrap()).join(NAME);
     let sddl = blindfold::platform::sddl_of(&data).unwrap();
+    eprintln!("installed; folder {sddl}");
     assert!(sddl.contains("D:P"), "{sddl}");
     assert_eq!(
         aces(&sddl),
@@ -153,6 +154,7 @@ fn the_service_holds_the_vault_and_starts_commands_as_the_owner() {
     assert!(!stdout.contains("nt authority\\system"), "{out}");
     assert!(stdout.contains("[bf://svc/token]"), "{out}");
     assert!(!out.to_string().contains(VALUE), "{out}");
+    eprintln!("ran as {}: {}", me.trim(), out["stdout"]);
 
     // The time limit stops the command and everything it started.
     let started = Instant::now();
@@ -163,6 +165,7 @@ fn the_service_holds_the_vault_and_starts_commands_as_the_owner() {
     );
     assert_eq!(out["timed_out"], true, "{out}");
     assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+    eprintln!("stopped at the time limit after {:?}", started.elapsed());
 
     // Batch files are not started.
     let batch = work.join("deploy.cmd");
@@ -174,6 +177,7 @@ fn the_service_holds_the_vault_and_starts_commands_as_the_owner() {
     )
     .unwrap_err();
     assert!(e.contains("batch"), "{e}");
+    eprintln!("batch file: {e}");
 
     // Nobody else may open an instance of the service's pipe and wait for its clients.
     assert!(second_instance_refused(NAME));
@@ -241,6 +245,7 @@ fn fake_server_is_refused() {
         .send(&Request::Challenge)
         .unwrap_err();
     assert!(e.contains("nothing was sent"), "{e}");
+    eprintln!("fake server: {e}");
     unsafe {
         let _ = CloseHandle(h);
     }

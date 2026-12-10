@@ -130,16 +130,17 @@ pub fn install(name: &str, owner_key_file: &std::path::Path) -> Res<()> {
     service
         .start::<&str>(&[])
         .map_err(|e| format!("the service did not start: {e}"))?;
-    for _ in 0..100 {
-        if service
-            .query_status()
-            .is_ok_and(|s| s.current_state == ServiceState::Running)
-        {
-            return Ok(());
+    for _ in 0..600 {
+        match service.query_status().map(|s| s.current_state) {
+            Ok(ServiceState::Running) => return Ok(()),
+            Ok(ServiceState::Stopped) => break,
+            _ => std::thread::sleep(Duration::from_millis(100)),
         }
-        std::thread::sleep(Duration::from_millis(100));
     }
-    Err("the service did not report that it runs".into())
+    Err(format!(
+        "the service did not start; its reason is in {}",
+        data.join("service.log").display()
+    ))
 }
 
 /// Stops and removes the service and its program. The vault stays where it is.
@@ -212,7 +213,11 @@ fn status(state: ServiceState, accept: ServiceControlAccept) -> ServiceStatus {
         controls_accepted: accept,
         exit_code: ServiceExitCode::Win32(0),
         checkpoint: 0,
-        wait_hint: Duration::default(),
+        wait_hint: if state == ServiceState::StartPending {
+            Duration::from_secs(60)
+        } else {
+            Duration::default()
+        },
         process_id: None,
     }
 }
@@ -250,8 +255,8 @@ fn serve(name: &str) -> Res<()> {
     .map_err(|e| e.to_string())?;
     handle
         .set_service_status(status(
-            ServiceState::Running,
-            ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN,
+            ServiceState::StartPending,
+            ServiceControlAccept::empty(),
         ))
         .map_err(|e| e.to_string())?;
 
@@ -274,6 +279,14 @@ fn serve(name: &str) -> Res<()> {
         let owner_sid = Arc::new(config.owner_sid);
         let mut server = pipe::Server::new(name, &owner_sid)?;
         let mut next = server.listen()?;
+        // Running only once the pipe exists: install waits for it, and a client that comes
+        // right after finds the service.
+        handle
+            .set_service_status(status(
+                ServiceState::Running,
+                ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN,
+            ))
+            .map_err(|e| e.to_string())?;
         loop {
             let accepted = next.accept();
             if stop.load(Ordering::SeqCst) {

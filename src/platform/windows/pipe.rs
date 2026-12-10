@@ -179,9 +179,8 @@ impl Client {
         Err("the Blindfold service is busy".into())
     }
 
-    /// The server must be a service (session 0) and, when Windows says which program it is,
-    /// the installed Blindfold. A program of the owner's account runs in his session and cannot
-    /// pass for it.
+    /// The server must be a service (session 0), the pipe must belong to SYSTEM, and, when
+    /// Windows says which program serves it, that must be the installed Blindfold.
     fn check_server(&self, pipe: HANDLE) -> Res<()> {
         let mut session = u32::MAX;
         // SAFETY: plain queries on an open pipe.
@@ -193,6 +192,15 @@ impl Client {
                 path(&self.service_name)
             ));
         }
+        // The service makes the pipe owned by SYSTEM; a program of the owner's account cannot.
+        let owner = super::acl::owner_of_handle(pipe)?;
+        if owner != super::acl::SYSTEM {
+            return Err(format!(
+                "the pipe «{}» belongs to {owner}, not to the Blindfold service; nothing was sent",
+                path(&self.service_name)
+            ));
+        }
+        // Where Windows also says which program serves the pipe, it must be the installed one.
         let mut pid = 0u32;
         unsafe { GetNamedPipeServerProcessId(pipe, &mut pid) }.map_err(|e| e.to_string())?;
         let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
