@@ -173,7 +173,20 @@ fn need<'a>(a: &'a Value, key: &str) -> Res<&'a str> {
 }
 
 pub fn call(name: &str, a: &Value) -> Res<Value> {
-    let b = Broker::open()?;
+    // Where another process holds the vault, the call goes there with this process's
+    // environment, so a command starts as it would from here.
+    if let Some(t) = crate::platform::holder() {
+        return t.send(&crate::holder::Request::Tool {
+            name: name.into(),
+            args: a.clone(),
+            env: std::env::vars().collect(),
+        });
+    }
+    call_with(&Broker::open()?, name, a)
+}
+
+/// A tool call on a broker the caller made: this process's own, or a holder's for a client.
+pub fn call_with(b: &Broker, name: &str, a: &Value) -> Res<Value> {
     let reason = opt(a, "reason").unwrap_or("");
     match name {
         "list" => b.list(),

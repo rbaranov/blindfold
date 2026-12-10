@@ -239,3 +239,9 @@ impl Browser for NoBrowser {
 pub fn system_browser() -> Box<dyn Browser> {
     Box::new(NoBrowser)
 }
+
+/// The process that holds the vault, when it is not this one. Here this process opens the
+/// vault itself.
+pub fn holder() -> Option<Box<dyn crate::holder::Transport>> {
+    None
+}

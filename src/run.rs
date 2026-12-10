@@ -16,6 +16,50 @@ pub struct RunSpec {
     pub timeout: Duration,
 }
 
+/// Finds and starts the program of a `run`. The broker uses the one it was given: in the owner's
+/// own process that is `LocalRunner`; a holder serving other processes (`holder.rs`) gives each
+/// call a runner made from the calling client's environment.
+pub trait Runner {
+    fn resolve(&self, name: &str, cwd: Option<&Path>) -> Res<String>;
+    fn run(&self, spec: RunSpec) -> Res<RunOut>;
+}
+
+/// This process's own environment and `PATH`.
+pub struct LocalRunner;
+
+impl Runner for LocalRunner {
+    fn resolve(&self, name: &str, cwd: Option<&Path>) -> Res<String> {
+        resolve_program(name, cwd)
+    }
+    fn run(&self, spec: RunSpec) -> Res<RunOut> {
+        run(spec)
+    }
+}
+
+/// The environment and `PATH` a client sent: the command starts with them instead of the
+/// holder's own, and the granted values are put over them.
+pub struct ClientRunner {
+    pub env: BTreeMap<String, String>,
+}
+
+impl ClientRunner {
+    fn path(&self) -> Option<std::ffi::OsString> {
+        self.env
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+            .map(|(_, v)| v.into())
+    }
+}
+
+impl Runner for ClientRunner {
+    fn resolve(&self, name: &str, cwd: Option<&Path>) -> Res<String> {
+        resolve_program_in(name, cwd, self.path().as_deref())
+    }
+    fn run(&self, spec: RunSpec) -> Res<RunOut> {
+        run_with(spec, Some(&self.env))
+    }
+}
+
 pub struct RunOut {
     pub exit_code: Option<i32>,
     pub stdout: String,
@@ -26,6 +70,15 @@ pub struct RunOut {
 /// The absolute path the name resolves to, the way a shell would find it. Grants are tied to
 /// this path, so a program of the same name earlier in a different PATH does not inherit them.
 pub fn resolve_program(name: &str, cwd: Option<&Path>) -> Res<String> {
+    resolve_program_in(name, cwd, std::env::var_os("PATH").as_deref())
+}
+
+/// The same, with the `PATH` given instead of this process's.
+pub fn resolve_program_in(
+    name: &str,
+    cwd: Option<&Path>,
+    path: Option<&std::ffi::OsStr>,
+) -> Res<String> {
     use crate::platform::{executable as is_exec, names_a_path, path_dirs, program_names};
     if names_a_path(name) {
         let p = PathBuf::from(name);
@@ -47,7 +100,7 @@ pub fn resolve_program(name: &str, cwd: Option<&Path>) -> Res<String> {
             ))
         };
     }
-    for dir in path_dirs() {
+    for dir in path_dirs(path) {
         for file in program_names(name) {
             let p = dir.join(file);
             if is_exec(&p) {
@@ -112,7 +165,16 @@ fn shorten(bytes: Vec<u8>) -> String {
 }
 
 pub fn run(spec: RunSpec) -> Res<RunOut> {
+    run_with(spec, None)
+}
+
+/// `base` replaces this process's environment when given; the values of `spec.env` go over it,
+/// so a client's variable of the same name never wins over a granted value.
+fn run_with(spec: RunSpec, base: Option<&BTreeMap<String, String>>) -> Res<RunOut> {
     let mut c = Command::new(&spec.program);
+    if let Some(base) = base {
+        c.env_clear().envs(base);
+    }
     c.args(&spec.args)
         .envs(&spec.env)
         .stdout(Stdio::piped())
