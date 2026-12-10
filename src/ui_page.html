@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blindfold</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --card: #ffffff; --ink: #1c1c1a; --mute: #6b6b66; --line: #e3e3de;
+    --accent: #1f5fd1; --danger: #b3261e; --ok: #1a7f4b; --warn-bg: #fff6dc; --warn-ink: #6b4e00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --card: #20201f; --ink: #ecece8; --mute: #9b9b94; --line: #33332f;
+      --accent: #7aa7ff; --danger: #ff8a80; --ok: #6bd49b; --warn-bg: #3a3118; --warn-ink: #f3d98a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  #status { color: var(--mute); margin: 0 0 18px; }
+  #banner, #notice { display: none; background: var(--warn-bg); color: var(--warn-ink); padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; }
+  nav { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+  nav button { border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 7px 14px; border-radius: 999px; font: inherit; cursor: pointer; }
+  nav button[aria-selected="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
+  .what { font-weight: 600; overflow-wrap: anywhere; }
+  .meta { color: var(--mute); font-size: 13px; margin-top: 4px; overflow-wrap: anywhere; }
+  .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  button.act { border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 7px 14px; border-radius: 8px; font: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  @media (prefers-color-scheme: dark) { button.primary { color: #10203f; } }
+  button.danger { color: var(--danger); }
+  button:disabled { opacity: .5; cursor: default; }
+  .empty { color: var(--mute); padding: 26px 0; text-align: center; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 13px; overflow-wrap: anywhere; }
+  th { color: var(--mute); font-weight: 500; }
+  tr:last-child td { border-bottom: 0; }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  form.card label { display: block; margin-top: 10px; font-size: 13px; color: var(--mute); }
+  form.card input[type=text], form.card input[type=password], form.card select { width: 100%; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; }
+  form.card .check { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 15px; }
+  .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-bottom: 10px; }
+  button.choice { display: flex; flex-direction: column; gap: 2px; text-align: left; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 12px 14px; border-radius: 12px; font: inherit; cursor: pointer; }
+  button.choice[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .problem { color: var(--danger); margin-top: 10px; overflow-wrap: anywhere; }
+  .problem::first-letter { text-transform: uppercase; }
+  .done { color: var(--ok); margin-top: 10px; overflow-wrap: anywhere; }
+  details { margin-top: 12px; } summary { cursor: pointer; color: var(--mute); font-size: 13px; }
+  form.card form.card, .card form.card { margin-top: 10px; }
+  .card label { display: block; margin-top: 10px; font-size: 13px; color: var(--mute); }
+  .card input[type=text], .card input[type=password], .card select { width: 100%; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; }
+  a { color: var(--accent); }
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; display: none; max-width: 80vw; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Blindfold</h1>
+  <p id="status">Loading…</p>
+  <div id="banner"></div>
+  <div id="notice"></div>
+  <nav id="tabs"></nav>
+  <section id="view"></section>
+</main>
+<div id="toast"></div>
+<script>
+const TOKEN = "__TOKEN__";
+const TABS = ["pending", "grants", "items", "log", "settings"];
+// English is written here. Another language comes from Blindfold as a table: English text → its text.
+let TEXTS = {}, textsFor = "en";
+function t(text, args) {
+  return (TEXTS[text] || text).replace(/\{(\w+)\}/g, (all, name) => args && name in args ? String(args[name]) : all);
+}
+const tabName = id => ({ pending: t("Waiting for you"), grants: t("Grants"), items: t("Records"), log: t("Log"), settings: t("Settings") })[id];
+// The address may name a tab and a form to open: #items/mailbox.
+const [hashTab, hashForm] = location.hash.slice(1).split("/");
+let state = null, tab = hashTab || "pending", busy = false, lastKey = "";
+
+// Every piece of data goes in as text: explanations and labels come from sessions and are not trusted.
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "on") for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn);
+    else if (k === "text") e.textContent = v;
+    else e.setAttribute(k, v);
+  }
+  for (const kid of kids) if (kid != null) e.append(kid);
+  return e;
+}
+const when = ts => ts ? new Date(ts * 1000).toLocaleString(textsFor === "en" ? "en-GB" : textsFor, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+
+function toast(text) {
+  const box = document.getElementById("toast");
+  box.textContent = text; box.style.display = "block";
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => box.style.display = "none", 4500);
+}
+
+async function api(path, body) {
+  const r = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: { "X-Blindfold-Token": TOKEN, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await r.json().catch(() => ({ error: t("the answer did not parse") }));
+  if (!r.ok) throw new Error(data.error || t("the request failed"));
+  return data;
+}
+
+async function act(path, body, done) {
+  if (busy) return;
+  busy = true; render();
+  try { await api(path, body); if (done) toast(done); }
+  catch (e) { toast(e.message); }
+  busy = false; lastKey = ""; await refresh();
+}
+
+function viewPending() {
+  if (!state.pending.length) return el("div", { class: "empty", text: t("No requests. When a session needs a grant, the request appears here.") });
+  const box = el("div");
+  for (const p of state.pending) {
+    box.append(el("div", { class: "card" },
+      el("div", { class: "what", text: p.title }),
+      ...p.lines.map(l => el("div", { class: "meta", text: l })),
+      el("div", { class: "meta", text: t("The session's explanation: {reason}", { reason: p.reason || t("none given") }) }),
+      el("div", { class: "meta", text: t("Requested {when} from folder {folder}", { when: when(p.requested), folder: p.cwd }) }),
+      el("div", { class: "row" },
+        el("button", { class: "act primary", text: t("Allow for 30 days"), on: { click: () => act("/api/approve", { ids: [p.id], once: false }, t("Allowed for 30 days")) } }),
+        el("button", { class: "act", text: t("Once"), on: { click: () => act("/api/approve", { ids: [p.id], once: true }, t("Allowed once")) } }),
+        el("button", { class: "act danger", text: t("Deny"), on: { click: () => act("/api/deny", { ids: [p.id] }, t("Denied")) } }))));
+  }
+  return box;
+}
+
+function viewGrants() {
+  if (!state.grants.length) return el("div", { class: "empty", text: t("No grants.") });
+  const box = el("div");
+  for (const g of state.grants) {
+    box.append(el("div", { class: "card" },
+      el("div", { class: "what", text: g.title }),
+      ...g.lines.map(l => el("div", { class: "meta", text: l })),
+      el("div", { class: "meta", text: g.expires
+        ? t("Granted {when}, in force until {until} · times used: {uses}", { when: when(g.created), until: when(g.expires), uses: g.uses })
+        : t("Granted {when}, no term · times used: {uses}", { when: when(g.created), uses: g.uses }) }),
+      el("div", { class: "row" },
+        el("button", { class: "act danger", text: t("Revoke"), on: { click: () => act("/api/revoke", { ids: [g.id] }, t("Revoked")) } }))));
+  }
+  return box;
+}
+
+// What the owner is typing lives here, not in the page: the view is rebuilt after every answer.
+let adding = ["key", "mailbox", "scan"].includes(hashForm) ? hashForm : null, draft = {}, formError = "", formNote = "", scan = null;
+const slug = text => (text || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+
+function input(name, props, onInput) {
+  const i = el("input", Object.assign({ name, autocomplete: "off" }, props));
+  if (i.type === "checkbox") i.checked = !!draft[name]; else i.value = draft[name] || "";
+  i.addEventListener("input", () => { draft[name] = i.type === "checkbox" ? i.checked : i.value; if (onInput) onInput(); });
+  return i;
+}
+
+async function send(path, body) {
+  if (busy) return null;
+  // The rebuild is forced: the owner's cursor is in the form, and he must see that it is working.
+  busy = true; formError = ""; formNote = ""; lastKey = ""; render();
+  let data = null;
+  try { data = await api(path, body); }
+  catch (e) { formError = e.message; }
+  busy = false; lastKey = ""; await refresh();
+  return data;
+}
+
+function messages() {
+  return [
+    formError ? el("div", { class: "problem", role: "alert", text: formError }) : null,
+    formNote ? el("div", { class: "done", text: formNote }) : null,
+  ].filter(Boolean);
+}
+
+function formKey() {
+  const hint = el("div", { class: "meta" });
+  const name = () => [slug(draft.service), slug(draft.name)];
+  const show = () => {
+    const [a, b] = name();
+    hint.textContent = a && b ? t("Sessions will see the name bf://{name}, not the value.", { name: a + "/" + b })
+      : t("The name is written in Latin letters and digits: hubspot, api-key.");
+  };
+  const kind = el("select", { name: "kind" },
+    el("option", { value: "secret", text: t("Key, password, token") }),
+    el("option", { value: "personal", text: t("Form data: phone, IBAN, tax number") }),
+    el("option", { value: "totp", text: t("One-time code key") }));
+  kind.value = draft.kind || "secret";
+  kind.addEventListener("change", () => { draft.kind = kind.value; });
+  const more = el("details", {},
+    el("summary", { text: t("More") }),
+    el("label", { text: t("A label for yourself") }, input("label", { type: "text" })),
+    el("label", { text: t("A note for the agent: when to use it") }, input("note", { type: "text" })),
+    el("label", { class: "check" }, input("visible", { type: "checkbox" }), t("May be shown to the model (company name, site)")));
+  if (draft.label || draft.note || draft.visible) more.open = true;
+  const f = el("form", { class: "card", on: { submit: async ev => {
+      ev.preventDefault();
+      if (busy) return;
+      const [a, b] = name();
+      if (!a || !b) { formError = t("Enter the service and the name in Latin letters."); lastKey = ""; render(); return; }
+      const data = await send("/api/item", { ref: a + "/" + b, value: draft.value, kind: kind.value, visible: !!draft.visible, label: draft.label, note: draft.note });
+      if (data) { formNote = t("Saved: bf://{name}.", { name: data.stored }); draft = {}; adding = null; lastKey = ""; render(); }
+    } } },
+    el("div", { class: "what", text: t("Key or password") }),
+    el("label", { text: t("Service") }, input("service", { type: "text", required: "", placeholder: "hubspot" }, show)),
+    el("label", { text: t("What it is") }, input("name", { type: "text", required: "", placeholder: "api-key" }, show)),
+    hint,
+    el("label", { text: t("Value") }, input("value", { type: "password", required: "" })),
+    el("label", { text: t("Kind") }, kind),
+    more,
+    ...messages(),
+    el("div", { class: "row" },
+      el("button", { class: "act primary", type: "submit", text: t("Save") }),
+      el("button", { class: "act", type: "button", text: t("Cancel"), on: { click: () => close() } })));
+  show();
+  return f;
+}
+
+function formMailbox() {
+  const hint = el("div", { class: "meta" });
+  const server = el("div", { style: "display:none" });
+  const where = el("select", {},
+    el("option", { value: "imap.gmail.com", text: t("Google Workspace: mail on your own domain at Google") }),
+    el("option", { value: "", text: t("Another IMAP server") }));
+  where.value = draft.where === "" ? "" : "imap.gmail.com";
+  const host = el("label", { text: t("IMAP server, for example imap.example.com") }, input("host", { type: "text" }));
+  const known = () => state.mail_servers[(draft.address || "").trim().toLowerCase().split("@")[1] || ""];
+  const show = () => {
+    const domain = (draft.address || "").split("@")[1] || "";
+    if (known()) { hint.textContent = t("The server is filled in for you: {server}.", { server: known() }); server.style.display = "none"; }
+    else if (domain.includes(".")) { hint.textContent = t("Blindfold does not know this address: choose where the mail lives."); server.style.display = "block"; }
+    else { hint.textContent = ""; server.style.display = "none"; }
+    host.style.display = where.value === "" ? "block" : "none";
+  };
+  where.addEventListener("change", () => { draft.where = where.value; show(); });
+  server.append(el("label", { text: t("Where the mail lives") }, where), host);
+  const f = el("form", { class: "card", on: { submit: async ev => {
+      ev.preventDefault();
+      if (busy) return;
+      const body = { address: draft.address, password: draft.password };
+      if (!known()) body.host = where.value || (draft.host || "").trim();
+      const data = await send("/api/mailbox", body);
+      draft.password = "";
+      if (data) {
+        formNote = t("Mailbox {address} is connected, the sign-in is checked. Only Blindfold reads the mail, and only under your grant.", { address: data.address });
+        draft = {}; adding = null;
+      }
+      lastKey = ""; render();
+    } } },
+    el("div", { class: "what", text: t("Mailbox") }),
+    el("div", { class: "meta", text: t("Needed for Blindfold to enter codes from mail by itself. Sessions see neither the messages nor the codes.") }),
+    el("label", { text: t("Mail address") }, input("address", { type: "text", required: "", placeholder: "name@gmail.com", inputmode: "email" }, show)),
+    hint, server,
+    el("label", { text: t("App password: 16 letters from Google, not the mail password") }, input("password", { type: "password", required: "" })),
+    el("div", { class: "meta" }, el("a", { href: "https://myaccount.google.com/apppasswords", target: "_blank", rel: "noopener noreferrer", text: t("Where to get it: Google's «App passwords» page") })),
+    ...messages(),
+    el("div", { class: "row" },
+      el("button", { class: "act primary", type: "submit", text: busy ? t("Checking the sign-in…") : t("Check the sign-in and save") }),
+      el("button", { class: "act", type: "button", text: t("Cancel"), on: { click: () => close() } })),
+    el("div", { class: "meta", text: t("A mailbox that could not be signed in to is not saved.") }));
+  show();
+  return f;
+}
+
+async function findKeys(body) {
+  if (busy) return;
+  scan = null;
+  const data = await send("/api/scan", body);
+  if (data) { scan = data; scan.done = {}; }
+  lastKey = ""; render();
+}
+
+function viewScan() {
+  const box = el("div", { class: "card" }, el("div", { class: "what", text: t("Keys in a folder") }));
+  if (!scan) {
+    const place = (id, title) => el("button", { class: "act", type: "button", text: title, on: { click: () => findKeys({ place: id }) } });
+    box.append(
+      el("div", { class: "meta", text: busy ? t("Searching…") : t("Where to look for files with keys? Blindfold shows only file names, never values.") }),
+      el("div", { class: "row" }, place("home", t("Home folder")), place("downloads", t("Downloads")), place("documents", t("Documents")), place("desktop", t("Desktop"))),
+      el("form", { on: { submit: ev => { ev.preventDefault(); findKeys({ path: draft.path }); } } },
+        el("label", { text: t("Another folder: the whole path") }, input("path", { type: "text", placeholder: t("/Users/name/Projects") })),
+        el("div", { class: "row" }, el("button", { class: "act", type: "submit", text: t("Search") }))),
+      el("div", { class: "meta", text: t("The search goes four folders deep and skips service folders. The first time, macOS may ask whether to let Blindfold into the folder.") }));
+  } else {
+    box.append(el("div", { class: "meta", text: t("Folder: {folder}. Values from the files are not shown here.", { folder: scan.folder }) }));
+    for (const p of scan.unreadable) box.append(el("div", { class: "problem", text: t("Folder {folder} did not open and was not searched. Access is given in System Settings → Privacy & Security → Files and Folders → blindfold.", { folder: p }) }));
+    if (!scan.found.length) box.append(el("div", { class: "meta", text: scan.unreadable.length ? t("The folders that opened hold no files with keys.") : t("This folder holds no files with keys.") }));
+    if (scan.more) box.append(el("div", { class: "meta", text: t("The first {shown} are shown, {more} more exist. To see the rest, choose a narrower folder.", { shown: scan.found.length, more: scan.more }) }));
+    scan.found.forEach((f, n) => {
+      const card = el("form", { class: "card", on: { submit: async ev => {
+          ev.preventDefault();
+          if (busy) return;
+          const body = f.kind === "env" ? { path: f.path, section: slug(draft["sec" + n]) } : { path: f.path, ref: draft["ref" + n] };
+          const data = await send("/api/import", body);
+          if (data) scan.done[n] = [
+            data.added.length ? t("Moved: {names}.", { names: data.added.map(r => "bf://" + r).join(", ") }) : "",
+            data.skipped.length ? t("Already there and not replaced: {count}.", { count: data.skipped.length }) : "",
+            t("The file stays in place; deleting it is your decision.")].filter(Boolean).join(" ");
+          lastKey = ""; render();
+        } } },
+        el("div", { class: "what", text: f.path }));
+      if (scan.done[n]) { card.append(el("div", { class: "done", text: scan.done[n] })); box.append(card); return; }
+      if (f.kind === "env") {
+        if (draft["sec" + n] === undefined) draft["sec" + n] = f.section;
+        card.append(el("div", { class: "meta", text: t("An environment file, values: {count}: {names}", { count: f.names.length, names: f.names.join(", ") }) }),
+          el("label", { text: t("Section for these records") }, input("sec" + n, { type: "text", required: "" })));
+      } else {
+        if (draft["ref" + n] === undefined) draft["ref" + n] = f.section + "/" + f.name;
+        card.append(el("div", { class: "meta", text: t("One value, characters: {count}", { count: f.chars }) }),
+          el("label", { text: t("Record name: section/name") }, input("ref" + n, { type: "text", required: "" })));
+      }
+      card.append(el("div", { class: "row" }, el("button", { class: "act primary", type: "submit", text: f.kind === "env" ? t("Move all") : t("Move") })));
+      box.append(card);
+    });
+  }
+  box.append(...messages(), el("div", { class: "row" },
+    scan ? el("button", { class: "act", type: "button", text: t("Another folder"), on: { click: () => { scan = null; draft = {}; formError = ""; lastKey = ""; render(); } } }) : null,
+    el("button", { class: "act", type: "button", text: t("Close"), on: { click: () => close() } })));
+  return box;
+}
+
+function close() { adding = null; draft = {}; formError = ""; scan = null; lastKey = ""; render(); }
+
+function viewItems() {
+  const box = el("div");
+  if (!state.items.length) box.append(el("div", { class: "empty", text: t("The vault is empty. Add the first key or a mailbox.") }));
+  const kinds = { secret: t("secret"), personal: t("form data"), totp: t("one-time codes"), mailbox: t("mailbox") };
+  for (const i of state.items) {
+    box.append(el("div", { class: "card" },
+      el("div", { class: "what" }, el("code", { text: "bf://" + i.ref })),
+      el("div", { class: "meta", text: [i.label, i.hidden ? t("{kind}, hidden from the model", { kind: kinds[i.kind] }) : t("shown to the model: {value}", { value: i.value })].filter(Boolean).join(" · ") }),
+      i.note ? el("div", { class: "meta", text: t("Note for the agent: {note}", { note: i.note }) }) : null,
+      el("div", { class: "row" },
+        el("button", { class: "act danger", text: t("Delete"), on: { click: () => {
+          if (confirm(t("Delete bf://{name}? The value cannot be brought back.", { name: i.ref }))) act("/api/item/delete", { ref: i.ref }, t("Deleted"));
+        } } }))));
+  }
+  const choice = (id, title, sub, go) => el("button", { class: "choice", type: "button", "aria-pressed": String(adding === id), on: { click: go } },
+    el("span", { class: "what", text: title }), el("span", { class: "meta", text: sub }));
+  const open = id => () => { if (busy) return; adding = id; draft = {}; formError = ""; formNote = ""; lastKey = ""; render(); };
+  box.append(el("div", { class: "what", style: "margin:18px 0 8px", text: t("Add") }),
+    el("div", { class: "choices" },
+      choice("key", t("Key or password"), t("Paste a value"), open("key")),
+      choice("mailbox", t("Mailbox"), t("For codes from mail"), open("mailbox")),
+      choice("scan", t("Find keys in a folder"), t("Pick a folder on this Mac"), () => { scan = null; open("scan")(); })));
+  if (adding === "key") box.append(formKey());
+  else if (adding === "mailbox") box.append(formMailbox());
+  else if (adding === "scan") box.append(viewScan());
+  else box.append(...messages());
+  return box;
+}
+
+function viewLog() {
+  if (!state.log.length) return el("div", { class: "empty", text: t("The log is empty.") });
+  const table = el("table", {}, el("tr", {}, ...[t("When"), t("Action"), t("Outcome"), t("What"), t("Where")].map(h => el("th", { text: h }))));
+  for (const l of state.log) {
+    table.append(el("tr", {},
+      el("td", { text: when(l.ts) }), el("td", { text: l.op }), el("td", { text: l.outcome }),
+      el("td", { text: (l.refs || []).join(", ") }), el("td", { text: l.target })));
+  }
+  return table;
+}
+
+function viewSettings() {
+  const box = el("div", { class: "card" });
+  const c = el("input", { type: "checkbox" });
+  c.checked = state.settings.tray;
+  c.addEventListener("change", () => act("/api/settings", { tray: c.checked }, c.checked ? t("The icon is on") : t("The icon is hidden")));
+  // A language is named in itself, so it can be found by someone who cannot read the current one.
+  const language = el("select", { name: "language" },
+    el("option", { value: "auto", text: t("As in macOS") }),
+    ...state.languages.map(l => el("option", { value: l.code, text: l.name })));
+  language.value = state.settings.language;
+  language.addEventListener("change", () => act("/api/settings", { language: language.value }, ""));
+  box.append(el("form", { class: "card", style: "border:0;padding:0;margin:0" },
+      el("label", { class: "check" }, c, t("Icon in the menu bar")),
+      el("label", { text: t("Language") }, language)),
+    el("div", { class: "meta", text: state.settings.tray_running ? t("The icon runs in this process.") : t("This process was started without the icon (--no-tray).") }),
+    el("div", { class: "meta", text: t("Vault: {path}", { path: state.paths.vault }) }),
+    el("div", { class: "meta", text: t("Log: {path}", { path: state.paths.log }) }));
+  return el("div", {}, box, viewCopy());
+}
+
+// The copy that survives this Mac. The recovery code never comes to this page: Blindfold shows
+// it in a window of its own.
+function viewCopy() {
+  const b = state.backup;
+  const lines = [];
+  if (!b.configured) {
+    lines.push(el("div", { class: "problem", text: t("No copy is set up: the records exist only on this Mac. If the Mac or its Keychain is lost, the records are lost too.") }));
+  } else {
+    lines.push(el("div", { class: "meta", text: t("Folder: {folder}", { folder: b.folders.join(", ") }) }));
+    lines.push(el("div", { class: "meta", text: t("Recovery code: name {id}", { id: b.code_id }) }));
+    lines.push(el("div", { class: "meta", text: b.ok_at
+      ? (b.current ? t("Last copy: {when}", { when: when(b.ok_at) }) : t("Last copy: {when}; the vault has changed since", { when: when(b.ok_at) }))
+      : t("No copy has been made yet") }));
+    if (b.error) lines.push(el("div", { class: "problem", text: t("The last copy failed: {error}", { error: b.error }) }));
+  }
+  const again = async () => {
+    if (busy) return;
+    const data = await send("/api/backup", { new_code: true });
+    if (data) formNote = t("A new recovery code was shown in a separate window; its name is {id}. Copies made before open with the old code.", { id: data.code_id });
+    lastKey = ""; render();
+  };
+  return el("form", { class: "card", on: { submit: async ev => {
+      ev.preventDefault();
+      if (busy) return;
+      const data = await send("/api/backup", { folder: draft.copyFolder });
+      if (data) {
+        formNote = data.new_code
+          ? t("Copies are set up. The recovery code was shown in a separate window; its name is {id}.", { id: data.code_id })
+          : t("The copy folder is changed; the recovery code stays the same.");
+        draft = {};
+      }
+      lastKey = ""; render();
+    } } },
+    el("div", { class: "what", text: t("Copy of the vault") }),
+    ...lines,
+    el("label", { text: t("Folder for the copies: the whole path") }, input("copyFolder", { type: "text", required: "", placeholder: t("/Users/name/Projects") })),
+    ...messages(),
+    el("div", { class: "row" },
+      el("button", { class: "act primary", type: "submit", text: b.configured ? t("Change the folder") : t("Set up the copy") }),
+      b.configured ? el("button", { class: "act", type: "button", text: t("Copy now"), on: { click: () => act("/api/backup", { now: true }, t("A copy is made")) } }) : null,
+      b.configured ? el("button", { class: "act", type: "button", text: t("New recovery code"), on: { click: again } }) : null),
+    el("div", { class: "meta", text: t("A copy is encrypted and opens only with the recovery code. Blindfold shows the code once, in a window of its own, and keeps it nowhere. Pick a folder that leaves this Mac: a cloud drive or an external disk.") }));
+}
+
+function render() {
+  if (!state) return;
+  document.getElementById("status").textContent =
+    t("Records: {items} · grants: {grants} · waiting for you: {pending}", { items: state.items.length, grants: state.grants.length, pending: state.pending.length });
+  const banner = document.getElementById("banner");
+  banner.style.display = state.test_mode ? "block" : "none";
+  banner.textContent = t("Test mode: the vault key is in a file. Do not put real secrets here.");
+  const notice = document.getElementById("notice");
+  const stale = state.backup.configured && (state.backup.error || !state.backup.current);
+  notice.style.display = !state.backup.configured || stale ? "block" : "none";
+  notice.textContent = !state.backup.configured
+    ? t("The records exist only on this Mac. Set up a copy: Settings → Copy of the vault.")
+    : t("The copy of the vault is behind: see Settings → Copy of the vault.");
+  const tabs = document.getElementById("tabs");
+  tabs.replaceChildren(...TABS.map(id => el("button", {
+    "aria-selected": String(id === tab),
+    text: id === "pending" && state.pending.length ? tabName(id) + " (" + state.pending.length + ")" : tabName(id),
+    on: { click: () => { tab = id; location.hash = id; lastKey = ""; render(); } } })));
+  const view = { pending: viewPending, grants: viewGrants, items: viewItems, log: viewLog, settings: viewSettings }[tab] || viewPending;
+  // The form keeps what the owner is typing: the view is rebuilt only when the data changed.
+  const key = tab + busy + adding + formError + formNote + !!scan + textsFor + JSON.stringify(state);
+  if (key === lastKey) return;
+  const typing = document.activeElement && document.activeElement.closest("#view form");
+  if (typing && lastKey !== "") return;
+  lastKey = key;
+  document.getElementById("view").replaceChildren(view());
+  for (const b of document.querySelectorAll("button.act")) b.disabled = busy;
+}
+
+async function refresh() {
+  try {
+    const now = await api("/api/state");
+    if (now.lang !== textsFor) {
+      // The words arrive before the page is drawn in them.
+      TEXTS = now.lang === "en" ? {} : await api("/api/texts");
+      textsFor = now.lang;
+      document.documentElement.lang = now.lang;
+      lastKey = "";
+    }
+    state = now; render();
+  }
+  catch (e) { document.getElementById("status").textContent = t("Blindfold does not answer: {error}", { error: e.message }); }
+}
+refresh();
+setInterval(() => { if (!busy) refresh(); }, 2000);
+</script>
+</body>
+</html>
