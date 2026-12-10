@@ -4,7 +4,7 @@ What Blindfold is and how to install it: [README.md](README.md). How it is built
 
 ## What you need
 
-- macOS: Blindfold keeps its key in the Keychain, asks for Touch ID and drives windows through `osascript`.
+- macOS: Blindfold keeps its key in the Keychain, asks for Touch ID and drives windows through `osascript`. On another system it builds and its test vault works; what differs between systems is in `src/platform/`.
 - Rust 1.85 or newer (`edition = "2024"`).
 
 ## How work goes

@@ -163,6 +163,7 @@ pub fn run(spec: RunSpec) -> Res<RunOut> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn env_and_stdin_reach_the_command() {
         let out = run(RunSpec {
@@ -178,6 +179,7 @@ mod tests {
         assert_eq!(out.exit_code, Some(0));
     }
 
+    #[cfg(unix)]
     #[test]
     fn timeout_stops_the_command() {
         let out = run(RunSpec {
@@ -192,6 +194,7 @@ mod tests {
         assert!(out.timed_out);
     }
 
+    #[cfg(unix)]
     #[test]
     fn programs_resolve_to_absolute_paths() {
         assert_eq!(resolve_program("/bin/sh", None).unwrap(), "/bin/sh");
@@ -206,5 +209,66 @@ mod tests {
                 && !valid_env_name("1X")
                 && !valid_env_name("A-B")
         );
+    }
+
+    #[cfg(windows)]
+    fn windows_cmd(line: &str, timeout: Duration) -> RunOut {
+        run(RunSpec {
+            program: resolve_program("cmd", None).unwrap(),
+            args: vec!["/d".into(), "/c".into(), line.into()],
+            env: [("TOKEN".to_string(), "from-env".to_string())].into(),
+            stdin: None,
+            cwd: None,
+            timeout,
+        })
+        .unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn env_reaches_the_command_on_windows() {
+        let out = windows_cmd("echo %TOKEN%", Duration::from_secs(20));
+        assert_eq!(out.stdout.trim(), "from-env");
+        assert_eq!(out.exit_code, Some(0));
+    }
+
+    /// `ping` is a grandchild of Blindfold here and holds the output pipe. If only `cmd` were
+    /// stopped, reading the output would wait the whole 30 seconds for `ping` to finish.
+    #[cfg(windows)]
+    #[test]
+    fn timeout_stops_the_command_and_its_children_on_windows() {
+        let started = Instant::now();
+        let out = windows_cmd("ping -n 30 127.0.0.1", Duration::from_millis(500));
+        assert!(out.timed_out);
+        assert!(
+            started.elapsed() < Duration::from_secs(15),
+            "the child of the command was left running: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn programs_resolve_with_their_extension_on_windows() {
+        let cmd = resolve_program("cmd", None).unwrap();
+        assert!(cmd.to_lowercase().ends_with("\\cmd.exe"), "{cmd}");
+        assert!(Path::new(&cmd).is_absolute());
+        let dir = Path::new(&cmd).parent().unwrap().to_path_buf();
+        assert!(
+            resolve_program(".\\CMD.EXE", Some(&dir))
+                .unwrap()
+                .eq_ignore_ascii_case(&cmd)
+        );
+        assert!(crate::platform::same_program(&cmd, &cmd.to_uppercase()));
+        assert!(!crate::platform::same_program(
+            &cmd,
+            "C:\\Windows\\System32\\cmd2.exe"
+        ));
+        assert!(resolve_program("no-such-program-bf", None).is_err());
+        // A file that is not a program by its extension is not run.
+        let text = std::env::temp_dir().join("blindfold-not-a-program.txt");
+        std::fs::write(&text, "x").unwrap();
+        assert!(resolve_program(text.to_str().unwrap(), None).is_err());
+        let _ = std::fs::remove_file(text);
     }
 }
