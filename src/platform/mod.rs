@@ -29,8 +29,13 @@ pub use macos::*;
 
 #[cfg(not(target_os = "macos"))]
 mod other;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub use other::*;
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use self::windows::*;
 
 use std::path::PathBuf;
 

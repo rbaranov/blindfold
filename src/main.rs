@@ -212,6 +212,80 @@ enum Cmd {
     /// Print the self-check's probe record (not the vault key)
     #[command(hide = true)]
     SelftestRead,
+    /// The Blindfold service on Windows, which holds the vault: install or remove it
+    Service {
+        #[command(subcommand)]
+        action: ServiceCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum ServiceCmd {
+    /// Install and start the service; run as an administrator
+    Install {
+        #[arg(long, default_value = "Blindfold")]
+        name: String,
+        /// The public key that checks the owner's approvals
+        #[arg(long)]
+        owner_key: std::path::PathBuf,
+    },
+    /// Stop and remove the service; the vault stays in its folder
+    Uninstall {
+        #[arg(long, default_value = "Blindfold")]
+        name: String,
+    },
+    /// Started by Windows
+    #[command(hide = true)]
+    Run {
+        #[arg(long)]
+        name: String,
+    },
+    /// Make a test approval key pair in a folder, for a test service
+    #[command(hide = true)]
+    TestKey {
+        #[arg(long)]
+        folder: std::path::PathBuf,
+    },
+}
+
+fn service(action: ServiceCmd) -> Res<()> {
+    if let ServiceCmd::TestKey { folder } = &action {
+        let (signer, key) = blindfold::proof::EcdsaSigner::generate()?;
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        signer.save(&folder.join("owner-signing.key"))?;
+        std::fs::write(
+            folder.join("owner-key.json"),
+            serde_json::to_string_pretty(&key).unwrap_or_default(),
+        )
+        .map_err(|e| e.to_string())?;
+        println!("Test key pair: {}", folder.display());
+        return Ok(());
+    }
+    #[cfg(windows)]
+    {
+        use blindfold::platform::service as s;
+        match action {
+            ServiceCmd::Install { name, owner_key } => {
+                s::install(&name, &owner_key)?;
+                println!("Service {name} is installed and running");
+            }
+            ServiceCmd::Uninstall { name } => {
+                let vault = s::uninstall(&name)?;
+                println!(
+                    "Service {name} is removed. The vault stays in {}",
+                    vault.display()
+                );
+            }
+            ServiceCmd::Run { name } => s::run(&name)?,
+            ServiceCmd::TestKey { .. } => {}
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = action;
+        Err("the Blindfold service exists only on Windows".into())
+    }
 }
 
 #[derive(Subcommand)]
@@ -335,6 +409,7 @@ fn real_main(cli: Cli) -> Res<()> {
         }
         Cmd::SelftestKeychain { other } => selftest_keychain(other),
         Cmd::Autostart { mode } => blindfold::platform::autostart(&mode),
+        Cmd::Service { action } => service(action),
         Cmd::SelftestRead => {
             println!("{}", String::from_utf8_lossy(&keys::selftest::get()?));
             Ok(())

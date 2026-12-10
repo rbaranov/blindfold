@@ -32,3 +32,14 @@ jobs:
       # Tests never touch a real vault: each one sets BLINDFOLD_HOME and BLINDFOLD_KEY_FILE.
       - name: Test
         run: cargo test
+      # Installs a test service (BlindfoldTestCI) on the runner, which is an administrator, and
+      # removes it at the end. Its vault holds only made-up values.
+      - name: Windows service
+        if: runner.os == 'Windows'
+        env:
+          BLINDFOLD_SERVICE_TEST: "1"
+        run: cargo test --test windows_service -- --nocapture
+      - name: Windows service log
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: Get-Content "$env:ProgramData\BlindfoldTestCI\service.log" -ErrorAction SilentlyContinue

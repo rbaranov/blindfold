@@ -11,20 +11,24 @@ use crate::web::{Browser, Tab};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[cfg(not(windows))]
 pub const KEY_STORE: &str = "the system key store";
 
 const NOT_HERE: &str = "Blindfold cannot do this on this operating system yet";
 
+#[cfg(not(windows))]
 pub fn secret_get(_service: &str, _account: &str) -> Res<Vec<u8>> {
     Err(format!(
         "{NOT_HERE}: there is no key store. A test vault takes its key from the file named in BLINDFOLD_KEY_FILE"
     ))
 }
 
+#[cfg(not(windows))]
 pub fn secret_set(service: &str, account: &str, _value: &[u8]) -> Res<()> {
     secret_get(service, account).map(|_| ())
 }
 
+#[cfg(not(windows))]
 pub fn secret_delete(_service: &str, _account: &str) {}
 
 pub fn home_dir() -> Option<PathBuf> {
@@ -242,6 +246,7 @@ pub fn system_browser() -> Box<dyn Browser> {
 
 /// The process that holds the vault, when it is not this one. Here this process opens the
 /// vault itself.
+#[cfg(not(windows))]
 pub fn holder() -> Option<Box<dyn crate::holder::Transport>> {
     None
 }

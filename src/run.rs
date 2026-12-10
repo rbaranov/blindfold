@@ -80,6 +80,11 @@ pub fn resolve_program_in(
     path: Option<&std::ffi::OsStr>,
 ) -> Res<String> {
     use crate::platform::{executable as is_exec, names_a_path, path_dirs, program_names};
+    if let Some(d) = cwd
+        && !d.is_dir()
+    {
+        return Err(format!("there is no folder {}", d.display()));
+    }
     if names_a_path(name) {
         let p = PathBuf::from(name);
         let p = if p.is_absolute() {
@@ -135,7 +140,7 @@ pub fn valid_env_name(name: &str) -> bool {
 const KEEP_HEAD: usize = 16 * 1024;
 const KEEP_TAIL: usize = 48 * 1024;
 
-fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+pub(crate) fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
     std::thread::spawn(move || {
         let mut all = Vec::new();
         let _ = r.read_to_end(&mut all);
@@ -143,7 +148,7 @@ fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> 
     })
 }
 
-fn shorten(bytes: Vec<u8>) -> String {
+pub(crate) fn shorten(bytes: Vec<u8>) -> String {
     let text = String::from_utf8_lossy(&bytes).to_string();
     if text.len() <= KEEP_HEAD + KEEP_TAIL {
         return text;
