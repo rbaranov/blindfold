@@ -2,6 +2,10 @@
 name = "blindfold"
 version = "0.1.0"
 edition = "2024"
+description = "Secrets, sign-in codes and form data for Claude Code sessions, under permissions the owner gives in advance"
+authors = ["Roman Baranov"]
+repository = "https://github.com/rbaranov/blindfold"
+homepage = "https://github.com/rbaranov/blindfold"
 
 [dependencies]
 base64 = "0.23.1"

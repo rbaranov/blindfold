@@ -6,13 +6,11 @@ Claude Code sessions stop and wait for you whenever they need a key, a password,
 
 A session asks once for everything its task needs. You approve the request in the Blindfold window with Touch ID, for one use or for 30 days, and the session goes on without you. Every use is written to the log.
 
-Blindfold started at Claude Code Build Day Astana on 2 December 2026, where a five-hour prototype took second place. This repository is the version built with Claude Code since then, which I now run my own sessions with: one Rust binary for macOS that serves as the MCP server for Claude Code and opens a window in the browser and the menu bar.
+Blindfold started at Claude Code Build Day Astana on 2 December 2026, where a five-hour prototype took second place ([history](#history)). This repository is the version built with Claude Code since then, which I now run my own sessions with: one Rust binary for macOS that serves as the MCP server for Claude Code and opens a window in the browser and the menu bar.
 
 Blindfold runs on macOS today. Windows comes next, then Linux and servers.
 
-The demo video of the Build Day prototype, under two minutes: [on Google Drive](https://drive.google.com/file/d/1T3fnNHO043kKn4KYFPLJ813D4OASU-QM/view?usp=sharing).
-
-How it is built, where its limits are and how to check it step by step: [docs/spec.md](docs/spec.md).
+How it is built, where its limits are and how to check it step by step: [docs/spec.md](docs/spec.md). How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Install
 
@@ -162,3 +160,11 @@ cargo test
 ```
 
 The tests work with a key from a file (`BLINDFOLD_KEY_FILE`) and a separate folder (`BLINDFOLD_HOME`); in this mode answers from environment variables stand in for Touch ID. A vault whose key is in the Keychain does not accept them.
+
+## History
+
+Blindfold began at Claude Code Build Day Astana on 2 December 2026. In five hours Claude Code built a Node.js prototype with a one-command demo and a leak test, and it took second place. The prototype and its full commit history are kept in [rbaranov/blindfold-buildday-prototype](https://github.com/rbaranov/blindfold-buildday-prototype); its demo video, under two minutes, is [on Google Drive](https://drive.google.com/file/d/1T3fnNHO043kKn4KYFPLJ813D4OASU-QM/view?usp=sharing). The Rust version in this repository was started the same evening.
+
+## Author
+
+Blindfold is made by [Roman Baranov](https://github.com/rbaranov), founder of [Uniqore.ai](https://uniqore.ai).

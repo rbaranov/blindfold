@@ -1,0 +1,29 @@
+# Every pull request from someone other than the owner reaches the owner: a review request and an
+# assignment, so it shows in his notifications and in his list of pull requests to review.
+# `pull_request_target` runs this file from `main` and never checks out the contributor's code.
+name: PR to owner
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+permissions:
+  pull-requests: write
+  issues: write
+jobs:
+  hand-over:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.user.login != github.repository_owner && !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+      PR: ${{ github.event.pull_request.number || inputs.pr }}
+    steps:
+      - name: Assign the owner
+        run: gh pr edit "$PR" --repo "$REPO" --add-assignee "$OWNER"
+      - name: Ask the owner for a review
+        run: gh pr edit "$PR" --repo "$REPO" --add-reviewer "$OWNER"
