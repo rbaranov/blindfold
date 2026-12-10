@@ -53,6 +53,9 @@
   .card label { display: block; margin-top: 10px; font-size: 13px; color: var(--mute); }
   .card input[type=text], .card input[type=password], .card select { width: 100%; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; }
   a { color: var(--accent); }
+  .secret { display: flex; gap: 8px; align-items: stretch; margin-top: 4px; }
+  .secret input { flex: 1; margin-top: 0 !important; }
+  button.reveal { border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 0 14px; border-radius: 8px; font: inherit; font-size: 14px; cursor: pointer; }
   #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; display: none; max-width: 80vw; }
 </style>
 </head>
@@ -154,6 +157,20 @@ function viewGrants() {
 let adding = ["key", "mailbox", "scan"].includes(hashForm) ? hashForm : null, draft = {}, formError = "", formNote = "", scan = null;
 const slug = text => (text || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
+// A hidden field the owner can open to check what he typed or pasted. The value stays on this
+// page: opening the field changes only how it is drawn.
+function secretInput(name, props) {
+  const i = input(name, Object.assign({ type: "password" }, props));
+  const b = el("button", { type: "button", class: "reveal", "aria-pressed": "false", text: t("Show"),
+    on: { click: () => {
+      const open = i.type === "password";
+      i.type = open ? "text" : "password";
+      b.textContent = open ? t("Hide") : t("Show");
+      b.setAttribute("aria-pressed", String(open));
+    } } });
+  return el("div", { class: "secret" }, i, b);
+}
+
 function input(name, props, onInput) {
   const i = el("input", Object.assign({ name, autocomplete: "off" }, props));
   if (i.type === "checkbox") i.checked = !!draft[name]; else i.value = draft[name] || "";
@@ -211,7 +228,7 @@ function formKey() {
     el("label", { text: t("Service") }, input("service", { type: "text", required: "", placeholder: "hubspot" }, show)),
     el("label", { text: t("What it is") }, input("name", { type: "text", required: "", placeholder: "api-key" }, show)),
     hint,
-    el("label", { text: t("Value") }, input("value", { type: "password", required: "" })),
+    el("label", { text: t("Value") }, secretInput("value", { required: "" })),
     el("label", { text: t("Kind") }, kind),
     more,
     ...messages(),
@@ -257,7 +274,7 @@ function formMailbox() {
     el("div", { class: "meta", text: t("Needed for Blindfold to enter codes from mail by itself. Sessions see neither the messages nor the codes.") }),
     el("label", { text: t("Mail address") }, input("address", { type: "text", required: "", placeholder: "name@gmail.com", inputmode: "email" }, show)),
     hint, server,
-    el("label", { text: t("App password: 16 letters from Google, not the mail password") }, input("password", { type: "password", required: "" })),
+    el("label", { text: t("App password: 16 letters from Google, not the mail password") }, secretInput("password", { required: "" })),
     el("div", { class: "meta" }, el("a", { href: "https://myaccount.google.com/apppasswords", target: "_blank", rel: "noopener noreferrer", text: t("Where to get it: Google's «App passwords» page") })),
     ...messages(),
     el("div", { class: "row" },

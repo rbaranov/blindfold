@@ -80,6 +80,65 @@ fn action_name(a: &str, lang: Lang) -> String {
     }
 }
 
+/// What a session asks for, in one sentence for the owner: who gets which value, or which act on
+/// which site. It heads a request in the window; the exact destination follows it.
+pub fn ask_line(g: &crate::model::Grant, lang: Lang) -> String {
+    use crate::model::Dest;
+    let names = g.refs.join(", ");
+    match &g.dest {
+        Dest::Command { program, .. } => {
+            let program = program.rsplit('/').next().unwrap_or(program);
+            lang.t(
+                "A session wants to give {names} to the program {program}",
+                &[("names", &names), ("program", program)],
+            )
+        }
+        Dest::Http { hosts, .. } => lang.t(
+            "A session wants to send {names} in requests to {hosts}",
+            &[("names", &names), ("hosts", &hosts.join(", "))],
+        ),
+        Dest::App { apps } => lang.t(
+            "A session wants to paste {names} into the window of {apps}",
+            &[("names", &names), ("apps", &apps.join(", "))],
+        ),
+        Dest::Mail { from, hosts, apps } => {
+            let places = hosts
+                .iter()
+                .chain(apps.iter())
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ");
+            lang.t(
+                "A session asks Blindfold to enter codes from {senders} mail on {places}",
+                &[("senders", &from.join(", ")), ("places", &places)],
+            )
+        }
+        Dest::Web { hosts } => {
+            let hosts = hosts.join(", ");
+            let acts = g
+                .actions
+                .iter()
+                .map(|a| action_name(a, lang))
+                .collect::<Vec<_>>()
+                .join(", ");
+            match (g.refs.is_empty(), acts.is_empty()) {
+                (false, true) => lang.t(
+                    "A session wants to fill in {names} on {hosts}",
+                    &[("names", &names), ("hosts", &hosts)],
+                ),
+                (true, false) => lang.t(
+                    "A session wants to {acts} on {hosts}",
+                    &[("acts", &acts), ("hosts", &hosts)],
+                ),
+                _ => lang.t(
+                    "A session wants to fill in {names} and {acts} on {hosts}",
+                    &[("names", &names), ("acts", &acts), ("hosts", &hosts)],
+                ),
+            }
+        }
+    }
+}
+
 /// A grant or a request as a short title and a few plain lines, for the window and the menu.
 pub fn present(g: &crate::model::Grant, lang: Lang) -> (String, Vec<String>) {
     use crate::model::Dest;
@@ -116,6 +175,12 @@ pub fn present(g: &crate::model::Grant, lang: Lang) -> (String, Vec<String>) {
                     &[],
                 ));
                 lines.extend(t.lines().map(|l| format!("    {l}")));
+            }
+            if argv.iter().any(|a| a == "*" || a == "**") {
+                lines.push(lang.t(
+                    "«*» stands for any one argument, «**» for any arguments at the end",
+                    &[],
+                ));
             }
             let command = format!("{name} {}", argv.join(" "));
             lang.t("Command: {command}", &[("command", command.trim_end())])
@@ -220,8 +285,9 @@ pub fn state(tray_running: bool) -> Res<Value> {
             json!({"id": g.id, "title": title, "lines": lines, "created": g.created, "expires": g.expires, "uses": g.uses, "reason": g.reason})
         }).collect::<Vec<_>>(),
         "pending": d.pending.iter().map(|p| {
-            let (title, lines) = present(&p.proposal, lang);
-            json!({"id": p.id, "title": title, "lines": lines, "reason": p.proposal.reason, "cwd": p.cwd, "requested": p.requested})
+            let (exact, mut lines) = present(&p.proposal, lang);
+            lines.insert(0, exact);
+            json!({"id": p.id, "title": ask_line(&p.proposal, lang), "lines": lines, "reason": p.proposal.reason, "cwd": p.cwd, "requested": p.requested})
         }).collect::<Vec<_>>(),
         "mail_servers": MAIL_SERVERS.iter().map(|(d, h, _)| (d.to_string(), json!(h))).collect::<serde_json::Map<_, _>>(),
         // The log keeps what was written when it happened. The phrases Blindfold itself writes

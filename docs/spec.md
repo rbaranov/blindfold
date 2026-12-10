@@ -27,7 +27,7 @@ Acts on a site without a value (`register`, `accept_terms`, `oauth_consent`, `su
 
 If the owner has been away from the computer for more than five minutes, the dialog does not open: the request goes into the queue, and the session gets the answer «go on with other work, repeat after the approval».
 
-**How a value gets into the vault past the model:** `blindfold set` (hidden typing), `blindfold import-env`, a dialog with a hidden field (`ask_owner`), from a page or the clipboard (`web_capture`), from an API response (`capture` in `http`), a new password (`generate`).
+**How a value gets into the vault past the model:** `blindfold set` (hidden typing), `blindfold import-env`, a dialog (`ask_owner`: a secret or form data is typed hidden; a value that is not secret, `kind: visible`, is typed in the open, so a typo can be seen, and sessions see it in `list`), from a page or the clipboard (`web_capture`), from an API response (`capture` in `http`), a new password (`generate`).
 
 **Everything returned to the model** is cleaned: the value itself and its forms in base64, hex, URL and JSON encoding are replaced with `[bf://section/name]`.
 
@@ -119,7 +119,7 @@ A program that works unseen is hard to trust, so Blindfold has a window and a me
 
 The command `blindfold ui` starts one process with two views of the same data:
 
-- **A page in the browser** at this computer's own address. Tabs: «Waiting for you» (session requests with the buttons «Allow for 30 days», «Once», «Deny»), «Grants» (with revoking), «Records» (add and delete; hidden values are not shown), «Log», «Settings».
+- **A page in the browser** at this computer's own address. Tabs: «Waiting for you» (session requests with the buttons «Allow for 30 days», «Once», «Deny»; each request opens with one plain sentence, such as «A session wants to give polar/webhook-secret to the program ssh», and the exact command, site or window follows it), «Grants» (with revoking), «Records» (add and delete; hidden values are not shown; a hidden field has a «Show» button for checking what was typed or pasted), «Log», «Settings».
 - **An icon in the menu bar.** Next to it, the number of requests waiting for the owner. In the menu: those requests, one line each, «Review and approve…» (opens the window), the last five lines of the log, «Open the window», «Hide the icon», «Quit». Requests are not approved from the menu: a menu line does not hold a program's full path and its variables, and what cannot be seen whole must not be approved. A hidden icon is brought back with a checkbox in the window's Settings; the page works without it too.
 
 Approving, replacing and deleting a record from the window take the same Touch ID as in the terminal. The Touch ID prompt says what exactly is approved: the program's full path with its arguments, or the site. The page answers only this computer: the address holds an access token from the file `ui-token`; requests without it, with a foreign host name or from a foreign page are refused. The access token protects against other pages in the browser, not against a session with a terminal; Touch ID protects against that. The page inserts sessions' explanations as text, not as markup.
@@ -348,7 +348,18 @@ A copy of the vault (`blindfold ui`, the Settings tab):
 | 53 | There, run a command a restored grant covers | It runs; the value is in no answer |
 | 54 | `blindfold restore` on the Mac that already has the vault | Refused: a restore does not replace a vault |
 
+Asking the owner and reading a request:
+
+| # | Action | Expected result |
+|---|---|---|
+| 55 | Ask a session to ask you, through Blindfold, for the company's email address as a value that is not secret | The dialog shows what you type; the line above the field says that Claude sessions will see the value; `list` in the session shows the address |
+| 56 | Ask a session to ask you for an API key | The dialog hides what you type and says that only Blindfold will see the value; `list` shows the record without a value |
+| 57 | Records → «Key or password», paste a value, press «Show», then «Hide» | The value appears and hides again; «Save» saves it as before |
+| 58 | Ask a session for something that has no grant and open «Waiting for you» | The request opens with «A session wants to …»: which value goes where; the exact command or site is the first line under it; a command pattern with «*» or «**» has a line that explains it |
+
 What has already been checked in development:
+
+- Asking the owner and reading a request were passed in test mode: `ask_owner` with `kind: visible` stored the value visible to sessions, `personal` stored it hidden, an unknown kind was refused (end-to-end test); on the page with a test vault «Show» opened the pasted value and «Hide» closed it (step 57), and three requests (a command, a site, a sign-up) opened with their plain sentence (step 58). Not checked: the open typing of the real macOS dialog (step 55).
 
 - Steps 1–3 were passed, the owner confirmed Touch ID.
 - Steps 9–11 were passed on a stand-in CLI: a real Claude Code session in auto mode found Blindfold by itself, got «request queued» without a grant and reported it, and ran the upload after approval. The key is neither in the transcript nor in the log. It was a command-line session, not one from the app.

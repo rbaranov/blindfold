@@ -134,10 +134,11 @@ fn tools() -> Value {
         },
         {
             "name": "ask_owner",
-            "description": "Ask the owner for a value you would otherwise ask them to paste into the chat. They type it into Blindfold's own hidden box and it is stored under the reference.",
+            "description": "Ask the owner for a value you would otherwise ask them to paste into the chat. They type it into Blindfold's own box and it is stored under the reference. Say what kind of value it is: a secret and form data are typed hidden and stay hidden from you; a value that is not secret (an email address, a company name) is typed in the open, so the owner sees a typo, and you see it in list.",
             "inputSchema": {"type": "object", "required": ["ref", "prompt"], "properties": {
                 "ref": {"type": "string"},
-                "prompt": {"type": "string", "description": "What the value is and where the owner finds it"}
+                "prompt": {"type": "string", "description": "What the value is and where the owner finds it"},
+                "kind": {"type": "string", "enum": ["secret", "personal", "visible"], "description": "secret (default): a password, a key, a token. personal: the owner's or the company's form data hidden from you (IBAN, ID number). visible: a value that is not secret (an email address, a company name)"}
             }}
         }
     ])
@@ -242,7 +243,7 @@ pub fn call(name: &str, a: &Value) -> Res<Value> {
             a["length"].as_u64().unwrap_or(24) as usize,
             opt(a, "label"),
         ),
-        "ask_owner" => b.ask_owner(need(a, "ref")?, need(a, "prompt")?),
+        "ask_owner" => b.ask_owner(need(a, "ref")?, need(a, "prompt")?, opt(a, "kind")),
         other => Err(format!("no such tool: {other}")),
     }
 }
