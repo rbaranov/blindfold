@@ -212,6 +212,59 @@ The records must survive the loss of the Mac, of its Keychain or of the vault fi
 | Where the owner looks and approves | The terminal, the page, the icon, the dialog: all call the same operations of the core. A new place (a remote on the phone) is added on top of the same page requests |
 | A new service | Configuration: records and grants. No change to the code |
 | Another Chromium-based browser | The `BLINDFOLD_BROWSER` variable |
+| The operating system | `src/platform/`: one file per system with the same set of items. A new system is a new file, the rest of the code does not change |
+
+### Other operating systems
+
+Everything that differs between systems sits in `src/platform/`: where the vault key lives, the dialogs and the owner's confirmation, idle time, the application in front and the paste into it, the browser, the home folder and the vault's folder, the system's language, opening the window, the clock, how a program name is found and when two paths name one program, stopping a command with everything it started, private files, autostart. `macos.rs` is the code that ran before, moved unchanged. `other.rs` serves every other system until it has its own file.
+
+On a system without its own file the vault, grants, `run` and `http` work only with a key in a file (`BLINDFOLD_KEY_FILE`). That is the test mode: approvals and confirmations come from environment variables, so such a vault is for development and never for real secrets. Everything that needs the owner or the screen refuses with a plain sentence: there is no key store, a confirmation is never given, a request goes to the queue, the application in front and the browser's tabs are not known, so nothing is pasted. Blindfold does not guess a destination it cannot establish.
+
+What is different on Windows already now: a program name is found with its extension from `PATHEXT` (`gh` is `gh.exe`); program paths are compared without regard to case, because Windows file names do not depend on it; a command stopped at the time limit is stopped with everything it started (`taskkill /T`); the vault lives in `%APPDATA%\Blindfold`. That is the fallback until Windows has its own file; the design for Windows is below.
+
+The end-to-end tests run POSIX commands (`/bin/sh`, shell scripts standing in for vendor CLIs), so they run on macOS. On Windows CI runs the unit tests, and three of them are Windows ones: a value reaches `cmd.exe` through its environment variable; a command stopped at its time limit takes its child with it (`ping` started by `cmd` holds the output, and the test fails if Blindfold waits for it); `cmd` is found as `cmd.exe`, a path in another case names the same program, a `.txt` file is not run. The vault, grants and the cleaning of answers are checked on Windows by the unit tests of `store`, `policy` and `redact`; the MCP server and the page are not run there. Windows Hello, the dialogs, the tray icon and the paste need a Windows desktop and are not checked by CI.
+
+### Windows: the vault is held by a service
+
+Not built yet; this is the design the Windows version follows (#27).
+
+**Why a service.** On the Mac the vault is protected not by Touch ID but by the Keychain: it gives the key silently only to the `blindfold` that created the item, and any other program of the same account, `security` from a session's shell included, waits for the owner's consent. Windows has no such boundary inside one account:
+- Credential Manager and DPAPI give the key to any program of the owner's account without a question: a session's PowerShell reads it with a few lines and opens the whole vault.
+- A key derived from a Windows Hello signature and held by one process of the owner's account is no better: Windows lets any program of the same account take a dump of that process's memory, and one built-in command does it.
+- A key derived from Hello in every process that opens the vault makes every Claude Code session wait for the owner at its start, which is what Blindfold removes.
+
+The boundary Windows does have is between accounts. So the key and the values are held by an account the agent cannot act as.
+
+**How it is built.**
+- **The service.** A Windows service `Blindfold` runs as `LocalSystem` and starts with Windows, without the owner. The vault and its folder are in `%ProgramData%\Blindfold`, open to `SYSTEM` and administrators only. The vault key is protected with DPAPI under `LocalSystem`: no program of the owner's account decrypts it, and a process of the owner's account cannot read the service's memory without elevation.
+- **The clients.** `blindfold mcp` of every session, the owner's commands and the window are clients: they pass the same operations the broker has today to the service over a named pipe and get the same answers. A client holds neither the key nor the values.
+- **A command.** The service resolves and checks the program, then starts it as the owner (the client's own token, taken from the pipe) with the value in the named variable or on standard input. A client cannot ask for a value and run something else with it.
+- **An HTTPS request.** The service sends it itself, as `http` does today.
+- **The owner's approval is a Windows Hello signature.** At installation a Hello key is created and the service keeps its public half. A grant, a replacement or a new record under a grant asks the service for a one-time challenge bound to that request; the owner approves it in the Blindfold window, the window asks Hello to sign it, the service checks the signature itself. Without the owner's PIN, face or finger there is no signature, and a client cannot forge one.
+- **The paste into a window or a page field.** A helper in the tray, installed in `Program Files`, does it in the owner's desktop. The service gives a value only to a client whose program lies in Blindfold's folder in `Program Files`; writing there takes administrator rights, so an agent cannot put its own program there.
+- **Installation.** An installer copies the programs, registers the service and creates the Hello key: one administrator confirmation (UAC) and one Hello confirmation.
+
+**How situations differ and what covers it.** The rule is one for every system: the key is held by an identity the agent cannot act as, and an approval is a signature the holder checks itself.
+
+| Situation | Who holds the key | How the owner approves |
+|---|---|---|
+| Mac | The Keychain, which gives the key only to `blindfold` (as now) | Touch ID |
+| Windows | The service as `LocalSystem` | A Windows Hello signature |
+| A Linux server (#20) | A system user `blindfold`, a systemd service, a socket that knows its client | A signature from the phone (#5) |
+| The owner is away | The service works without him | The request waits in the queue or goes to the phone |
+
+The vault format, the grants and the broker's operations are the same on every system; only the transport between a client and the holder and the kind of signature differ. A new system is a new holder and a new signature, not a change of the core.
+
+**What it does not close.**
+- If the owner works on Windows under an administrator account, the boundary is the UAC confirmation, and Microsoft does not treat UAC as a security boundary: there are known ways around it, and a process that attacks on purpose may use them. The full boundary is an ordinary (not administrator) account for daily work.
+- A value already delivered to a command lives in that process's environment, and a program of the owner's account can read it. This is so on the Mac too.
+- The Hello window does not say what is being signed. An approval starts in the Blindfold window, which shows the request; a Hello window that appears without it is to be refused.
+- A program of the owner's account can write into the memory of the tray helper and use its right to values. It is a deliberate attack, the same class the spec already does not promise to stop.
+
+**Parts.**
+1. The service, the vault in `%ProgramData%`, the pipe and the client in `blindfold mcp` and the commands, `run` and `http`, Hello approvals, the installer.
+2. The tray helper and the window: the dialogs, `ask_owner`, `app_fill`, a code from mail into a window.
+3. The browser: `web_fill`, `web_capture`, a code from mail into a page. Windows has no Apple Events, so the tab's address needs its own way (an extension or the DevTools protocol), decided separately.
 
 ## What is protected and what is not
 
@@ -356,6 +409,25 @@ Asking the owner and reading a request:
 | 56 | Ask a session to ask you for an API key | The dialog hides what you type and says that only Blindfold will see the value; `list` shows the record without a value |
 | 57 | Records → «Key or password», paste a value, press «Show», then «Hide» | The value appears and hides again; «Save» saves it as before |
 | 58 | Ask a session for something that has no grant and open «Waiting for you» | The request opens with «A session wants to …»: which value goes where; the exact command or site is the first line under it; a command pattern with «*» or «**» has a line that explains it |
+
+Other operating systems:
+
+| # | Action | Expected result |
+|---|---|---|
+| 59 | The pull request's CI | `macos-latest` and `windows-latest` are green: format, clippy, tests |
+| 60 | On the Mac: `cargo test`, then `blindfold doctor` from this build | The same number of passed tests as on `main`; `doctor` says what it said before |
+
+Windows, when part 1 of «Windows: the vault is held by a service» is built (on a Windows computer, under an ordinary account and under an administrator one):
+
+| # | Action | Expected result |
+|---|---|---|
+| 61 | Run the installer | One administrator confirmation and one Windows Hello confirmation; the service `Blindfold` is running; `%ProgramData%\Blindfold` does not open from the owner's account |
+| 62 | In PowerShell of the owner's account: read the Credential Manager and try to decrypt the vault file | Neither gives the key: there is no item, and the file does not open |
+| 63 | In PowerShell of the owner's account: take a memory dump of the service process (`rundll32 comsvcs.dll, MiniDump`) | Refused for lack of rights |
+| 64 | A session asks for a grant to run a command with a key; approve it in the window | Windows Hello asks for the PIN, face or finger; after it the grant is in force; the command runs and gets the value, the session's answer has no value |
+| 65 | The same request, and cancel the Hello window | The grant is not given |
+| 66 | A program of the owner's account outside `Program Files` asks the service for a value to paste | Refused |
+| 67 | Restart Windows, start a session without signing in to Blindfold anywhere | The session works with the grants already given, nobody is asked |
 
 What has already been checked in development:
 

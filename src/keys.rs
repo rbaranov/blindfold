@@ -1,11 +1,13 @@
 //! Where the vault key lives.
 //!
-//! Normally in the macOS Keychain: the item is created by this binary, so only this binary reads
-//! it silently; any other program (including `security` from a shell) makes macOS ask the owner.
+//! Normally in the system's key store (`platform::KEY_STORE`). On macOS that is the Keychain: the
+//! item is created by this binary, so only this binary reads it silently; any other program
+//! (including `security` from a shell) makes macOS ask the owner.
 //! `BLINDFOLD_KEY_FILE` switches to a key in a file. That mode exists for tests: a vault opened
 //! with a file key takes scripted answers instead of Touch ID, so it must never hold real secrets.
 
 use crate::Res;
+use crate::platform::{self, KEY_STORE};
 use std::path::PathBuf;
 
 const SERVICE: &str = "Blindfold";
@@ -13,7 +15,8 @@ const ACCOUNT: &str = "vault-key";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeySource {
-    Keychain,
+    /// The system's key store: the Keychain on macOS.
+    System,
     File(PathBuf),
 }
 
@@ -21,7 +24,7 @@ impl KeySource {
     pub fn from_env() -> KeySource {
         match std::env::var_os("BLINDFOLD_KEY_FILE") {
             Some(p) if !p.is_empty() => KeySource::File(PathBuf::from(p)),
-            _ => KeySource::Keychain,
+            _ => KeySource::System,
         }
     }
 
@@ -31,8 +34,8 @@ impl KeySource {
 
     pub fn load(&self) -> Res<[u8; 32]> {
         let bytes = match self {
-            KeySource::Keychain => security_framework::passwords::get_generic_password(SERVICE, ACCOUNT)
-                .map_err(|e| format!("the vault key cannot be read from the Keychain: {e}. A vault is created with `blindfold init`"))?,
+            KeySource::System => platform::secret_get(SERVICE, ACCOUNT)
+                .map_err(|e| format!("the vault key cannot be read from {KEY_STORE}: {e}. A vault is created with `blindfold init`"))?,
             KeySource::File(p) => {
                 let text = std::fs::read_to_string(p).map_err(|e| format!("key file {} cannot be read: {e}", p.display()))?;
                 unhex(text.trim())?
@@ -48,12 +51,14 @@ impl KeySource {
         let mut key = [0u8; 32];
         crate::random(&mut key)?;
         match self {
-            KeySource::Keychain => {
-                if security_framework::passwords::get_generic_password(SERVICE, ACCOUNT).is_ok() {
-                    return Err("the Keychain already holds a Blindfold key; no new one is made, or the existing vault would not open".into());
+            KeySource::System => {
+                if platform::secret_get(SERVICE, ACCOUNT).is_ok() {
+                    return Err(format!(
+                        "{KEY_STORE} already holds a Blindfold key; no new one is made, or the existing vault would not open"
+                    ));
                 }
-                security_framework::passwords::set_generic_password(SERVICE, ACCOUNT, &key)
-                    .map_err(|e| format!("the key was not written to the Keychain: {e}"))?;
+                platform::secret_set(SERVICE, ACCOUNT, &key)
+                    .map_err(|e| format!("the key was not written to {KEY_STORE}: {e}"))?;
             }
             KeySource::File(p) => {
                 if p.exists() {
@@ -70,9 +75,7 @@ impl KeySource {
     /// Is there a vault key already? A restore must not replace one.
     pub fn exists(&self) -> bool {
         match self {
-            KeySource::Keychain => {
-                security_framework::passwords::get_generic_password(SERVICE, ACCOUNT).is_ok()
-            }
+            KeySource::System => platform::secret_get(SERVICE, ACCOUNT).is_ok(),
             KeySource::File(p) => p.exists(),
         }
     }
@@ -86,10 +89,8 @@ impl KeySource {
             );
         }
         match self {
-            KeySource::Keychain => {
-                security_framework::passwords::set_generic_password(SERVICE, ACCOUNT, key)
-                    .map_err(|e| format!("the key was not written to the Keychain: {e}"))
-            }
+            KeySource::System => platform::secret_set(SERVICE, ACCOUNT, key)
+                .map_err(|e| format!("the key was not written to {KEY_STORE}: {e}")),
             KeySource::File(p) => write_private(p, hex(key).as_bytes()),
         }
     }
@@ -97,9 +98,7 @@ impl KeySource {
     /// Takes back a key `store` has just put in place, when the restore could not finish.
     pub fn take_back(&self) {
         match self {
-            KeySource::Keychain => {
-                let _ = security_framework::passwords::delete_generic_password(SERVICE, ACCOUNT);
-            }
+            KeySource::System => platform::secret_delete(SERVICE, ACCOUNT),
             KeySource::File(p) => {
                 let _ = std::fs::remove_file(p);
             }
@@ -109,12 +108,10 @@ impl KeySource {
 
 pub fn write_private(path: &std::path::Path, bytes: &[u8]) -> Res<()> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    crate::platform::private_file(&mut o);
+    let mut f = o
         .open(path)
         .map_err(|e| format!("{} cannot be opened for writing: {e}", path.display()))?;
     f.write_all(bytes)
@@ -136,22 +133,22 @@ pub fn unhex(s: &str) -> Res<Vec<u8>> {
         .collect())
 }
 
-/// A second Keychain item used only by the self-test, so the test never touches the real key.
+/// A second item of the key store used only by the self-test, so the test never touches the
+/// real key.
 pub mod selftest {
     use crate::Res;
+    use crate::platform;
     pub const SERVICE: &str = "Blindfold selftest";
     pub const ACCOUNT: &str = "probe";
 
     pub fn put(value: &[u8]) -> Res<()> {
-        let _ = security_framework::passwords::delete_generic_password(SERVICE, ACCOUNT);
-        security_framework::passwords::set_generic_password(SERVICE, ACCOUNT, value)
-            .map_err(|e| e.to_string())
+        platform::secret_delete(SERVICE, ACCOUNT);
+        platform::secret_set(SERVICE, ACCOUNT, value)
     }
     pub fn get() -> Res<Vec<u8>> {
-        security_framework::passwords::get_generic_password(SERVICE, ACCOUNT)
-            .map_err(|e| e.to_string())
+        platform::secret_get(SERVICE, ACCOUNT)
     }
     pub fn remove() {
-        let _ = security_framework::passwords::delete_generic_password(SERVICE, ACCOUNT);
+        platform::secret_delete(SERVICE, ACCOUNT);
     }
 }

@@ -13,6 +13,7 @@ pub mod mcp;
 pub mod model;
 pub mod otp;
 pub mod owner;
+pub mod platform;
 pub mod policy;
 pub mod redact;
 pub mod run;

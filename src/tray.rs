@@ -7,6 +7,7 @@ use crate::ui;
 use std::time::{Duration, Instant};
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+#[cfg(target_os = "macos")]
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
@@ -35,16 +36,6 @@ fn shorten(text: &str, max: usize) -> String {
     } else {
         format!("{}…", text.chars().take(max).collect::<String>())
     }
-}
-
-fn local_time(ts: i64) -> String {
-    // The clock of this Mac, without a date library.
-    std::process::Command::new("/bin/date")
-        .args(["-r", &ts.to_string(), "+%H:%M"])
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default()
 }
 
 fn snapshot() -> Snapshot {
@@ -81,7 +72,7 @@ fn snapshot() -> Snapshot {
                 shorten(
                     &format!(
                         "{}  {} · {} · {}",
-                        local_time(l["ts"].as_i64().unwrap_or(0)),
+                        crate::platform::local_hhmm(l["ts"].as_i64().unwrap_or(0)),
                         l["op"].as_str().unwrap_or(""),
                         lang.phrase(l["outcome"].as_str().unwrap_or("")),
                         refs.join(", ")
@@ -148,15 +139,16 @@ fn icon() -> Icon {
 }
 
 pub fn open_window(port: u16, token: &str) {
-    let _ = std::process::Command::new("/usr/bin/open")
-        .arg(ui::url(port, token))
-        .status();
+    crate::platform::open_url(&ui::url(port, token));
 }
 
 /// Runs the menu bar icon on the main thread and never returns. `start` receives the handle the
 /// window's server uses to report a changed setting.
 pub fn run(port: u16, token: String, start: impl FnOnce(Proxy)) -> ! {
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    // No Dock icon and no app menu: Blindfold lives in the menu bar only.
+    #[cfg(target_os = "macos")]
     event_loop.set_activation_policy(ActivationPolicy::Accessory);
     let proxy = event_loop.create_proxy();
     let menu_proxy = proxy.clone();
@@ -173,8 +165,13 @@ pub fn run(port: u16, token: String, start: impl FnOnce(Proxy)) -> ! {
         let mut refresh = false;
         match event {
             Event::NewEvents(StartCause::Init) => {
-                let built = TrayIconBuilder::new()
-                    .with_icon_templated(icon())
+                let builder = TrayIconBuilder::new();
+                // A template image: macOS colours it for a light or a dark menu bar itself.
+                #[cfg(target_os = "macos")]
+                let builder = builder.with_icon_templated(icon());
+                #[cfg(not(target_os = "macos"))]
+                let builder = builder.with_icon(icon());
+                let built = builder
                     .with_tooltip("Blindfold")
                     .with_menu(Box::new(menu_for(&shown)))
                     .build();

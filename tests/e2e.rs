@@ -1,5 +1,9 @@
 //! End to end through the real binary: the owner's commands and the MCP server over stdio.
 //! The vault uses a key file, so approvals come from the environment instead of Touch ID.
+//!
+//! The commands these tests run are POSIX ones (`/bin/sh`, `/bin/echo`, shell scripts standing in
+//! for vendor CLIs), so the suite runs on macOS and Linux; on Windows the unit tests run.
+#![cfg(unix)]
 
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};

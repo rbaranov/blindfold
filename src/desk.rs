@@ -3,7 +3,6 @@
 //! into whatever has focus. That is a weaker tie than a site's address, and grants say so.
 
 use crate::Res;
-use crate::web;
 
 pub trait Desktop {
     /// The name of the application whose window is in front, as macOS reports it.
@@ -82,28 +81,6 @@ pub fn refused(name: &str) -> Option<&'static str> {
     None
 }
 
-pub struct Mac;
-
-impl Desktop for Mac {
-    fn frontmost(&self) -> Res<String> {
-        web::osascript_stdin(
-            "tell application \"System Events\" to get name of first application process whose frontmost is true\n",
-        )
-    }
-
-    fn paste(&self, app: &str, value: &str) -> Res<()> {
-        let saved = web::clipboard_get().unwrap_or_default();
-        web::clipboard_set(value.as_bytes())?;
-        let script = format!(
-            "tell application \"System Events\"\n if name of first application process whose frontmost is true is not {app} then error \"front changed\"\n key code 9 using command down\nend tell\ndelay 0.3\n",
-            app = web::applescript_str(app)
-        );
-        let result = web::osascript_stdin(&script);
-        let _ = web::clipboard_set(&saved);
-        result.map(|_| ())
-    }
-}
-
 /// A desktop made of a JSON file, for tests: `{"front": "Acme P308", "pasted": []}`.
 pub struct FileDesktop {
     pub path: std::path::PathBuf,
@@ -137,10 +114,11 @@ mod tests {
     use super::*;
 
     /// Needs a Mac session: `cargo test -- --ignored asks_macos`. Only reads the name.
+    #[cfg(target_os = "macos")]
     #[test]
     #[ignore]
     fn asks_macos_for_the_front_application() {
-        let name = Mac.frontmost().unwrap();
+        let name = crate::platform::SystemDesktop.frontmost().unwrap();
         println!("front application: {name}");
         assert!(!name.is_empty());
     }

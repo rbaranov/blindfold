@@ -88,13 +88,13 @@ impl Broker {
             Some(p) if source.is_test() => Box::new(web::FileBrowser {
                 path: PathBuf::from(p),
             }),
-            _ => Box::new(web::Chrome::default()),
+            _ => crate::platform::system_browser(),
         };
         let desktop: Box<dyn Desktop> = match std::env::var_os("BLINDFOLD_TEST_DESKTOP") {
             Some(p) if source.is_test() => Box::new(desk::FileDesktop {
                 path: PathBuf::from(p),
             }),
-            _ => Box::new(desk::Mac),
+            _ => Box::new(crate::platform::SystemDesktop),
         };
         Broker {
             desktop,

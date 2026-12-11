@@ -166,7 +166,7 @@ pub fn dest_matches(dest: &Dest, target: &Target) -> bool {
                 stdin_text: tt,
             },
         ) => {
-            program == tp
+            crate::platform::same_program(program, tp)
                 && argv_matches(argv, ta)
                 && te
                     .iter()
