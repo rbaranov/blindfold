@@ -246,6 +246,10 @@ pub fn system_browser() -> Box<dyn Browser> {
 
 /// The process that holds the vault, when it is not this one. Here this process opens the
 /// vault itself.
+/// How the owner confirms, as the messages name it.
+#[cfg(not(windows))]
+pub const PRESENCE: &str = "the owner's confirmation";
+
 #[cfg(not(windows))]
 pub fn holder() -> Option<Box<dyn crate::holder::Transport>> {
     None

@@ -235,7 +235,10 @@ impl Broker {
                         "not confirmed by the owner",
                         json!({"by": "dialog"}),
                     );
-                    return Err("the owner did not confirm the grant (Touch ID or password)".into());
+                    return Err(format!(
+                        "the owner did not confirm the grant ({})",
+                        crate::platform::PRESENCE
+                    ));
                 }
                 let mut g = proposal.clone();
                 let term = match decision {
@@ -268,7 +271,8 @@ impl Broker {
                     &[],
                 ));
                 Err(format!(
-                    "the owner has not granted this, request {id} is queued. The owner approves it at the computer: the Blindfold window, tab Waiting for you, or `blindfold approve` (Touch ID). Go on with work that does not depend on it; repeat this call after the approval. If everything else is done, ask the owner once and name the window"
+                    "the owner has not granted this, request {id} is queued. The owner approves it at the computer: the Blindfold window, tab Waiting for you, or `blindfold approve` ({how}). Go on with work that does not depend on it; repeat this call after the approval. If everything else is done, ask the owner once and name the window",
+                    how = crate::platform::PRESENCE
                 ))
             }
         }
@@ -1015,7 +1019,7 @@ impl Broker {
             json!({"action": action, "grants": grants}),
         );
         Ok(
-            json!({"allowed": true, "action": action, "site": host, "grant": grants, "basis": "the owner allowed this act on this site in Blindfold and confirmed it with Touch ID"}),
+            json!({"allowed": true, "action": action, "site": host, "grant": grants, "basis": format!("the owner allowed this act on this site in Blindfold and confirmed it with {}", crate::platform::PRESENCE)}),
         )
     }
 
@@ -1314,7 +1318,10 @@ impl Broker {
         if self.owner.presence(reason) {
             Ok(())
         } else {
-            Err("the owner's confirmation (Touch ID or password) was not given".into())
+            Err(format!(
+                "the owner's confirmation ({how}) was not given",
+                how = crate::platform::PRESENCE
+            ))
         }
     }
 

@@ -19,6 +19,9 @@ pub use acl::{current_user, sddl_of};
 use crate::Res;
 use std::sync::OnceLock;
 
+/// How the owner confirms, as the messages name it.
+pub const PRESENCE: &str = "Windows Hello";
+
 pub const KEY_STORE: &str = "the Blindfold service's protected key";
 
 /// Set once in the service process, before it opens the vault.

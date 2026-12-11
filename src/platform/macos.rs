@@ -544,6 +544,9 @@ impl Browser for Chrome {
 
 /// The process that holds the vault, when it is not this one. Here this process opens the
 /// vault itself.
+/// How the owner confirms, as the messages name it.
+pub const PRESENCE: &str = "Touch ID";
+
 pub fn holder() -> Option<Box<dyn crate::holder::Transport>> {
     None
 }

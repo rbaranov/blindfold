@@ -265,6 +265,7 @@ The boundary Windows does have is between accounts. So the key and the values ar
 - The pipe is `\\.\pipe\<name in lower case>`, with the access list `O:SY D:P(A;;FA;;;SY)(A;;0x12008B;;;<owner SID>)`: the owner reads and writes but has no right to open an instance. Remote clients are refused.
 - A client checks, before it sends anything: the server is in session 0; the pipe belongs to `SYSTEM` (only `SYSTEM` or a holder of the restore privilege can make it so); when Windows says which program serves it, that program is `%ProgramFiles%\<name>lindfold.exe`. `blindfold mcp` goes to `Blindfold`, or to the test service named in `BLINDFOLD_SERVICE`; with `BLINDFOLD_KEY_FILE` set it opens a test vault itself, as on other systems.
 - A command: the program is found with the client's `PATH`, acting as the client; then `CreateProcessAsUserW` with a primary token made from the client's, on `winsta0\default`, suspended, put into a job that stops every process of the command, then resumed. The time limit ends the job.
+- `blindfold.exe` carries the C runtime inside (`.cargo/config.toml`): a clean Windows has no Visual C++ runtime, and without it the program exits with 0xC0000135 before printing anything.
 - The other tools (`http`, `mail_code`, `generate`, `list`, `request_grant`, `permit`) open no file and start no program by a path from the request, so the service runs them as itself. The browser and desktop tools refuse on Windows.
 
 **How situations differ and what covers it.** The rule is one for every system: the key is held by an identity the agent cannot act as, and an approval is a signature the holder checks itself.
@@ -460,6 +461,8 @@ Windows, when Hello approvals and the installer are built (on a Windows computer
 | 68 | Restart Windows, start a session without signing in to Blindfold anywhere | The session works with the grants already given, nobody is asked |
 
 What has already been checked in development:
+
+- Windows, 2026-12-11, on a Windows Server 2025 machine on Azure (no TPM, no Windows Hello) with the CI build: a test service installed and started; a request through `blindfold mcp` went to the queue, `blindfold pending` showed it, `blindfold approve --days 1` approved it with the test key, and the command got the value with `[bf://svc/token]` in its answer. After a restart of Windows the service was running by itself and the same command ran with the grant already given, nobody asked (step 68). The Credential Manager had nothing of Blindfold. Found there: a clean Windows has no Visual C++ runtime, and the program did not start until the runtime went inside it. Not checked: a real Windows Hello key and signature (steps 62 and 65) and an ordinary account (steps 63, 64): the machine has no Hello and only an administrator account.
 
 - Asking the owner and reading a request were passed in test mode: `ask_owner` with `kind: visible` stored the value visible to sessions, `personal` stored it hidden, an unknown kind was refused (end-to-end test); on the page with a test vault «Show» opened the pasted value and «Hide» closed it (step 57), and three requests (a command, a site, a sign-up) opened with their plain sentence (step 58). Not checked: the open typing of the real macOS dialog (step 55).
 
