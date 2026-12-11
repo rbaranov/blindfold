@@ -1,0 +1,8 @@
+# Windows: the C runtime goes inside blindfold.exe, so it starts on a computer without the
+# Visual C++ runtime installed (a clean Windows has none: the program then exits with
+# 0xC0000135 before printing anything).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
