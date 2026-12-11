@@ -221,13 +221,23 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum ServiceCmd {
-    /// Install and start the service; run as an administrator
+    /// Install and start the service. Run from the owner's own account: Windows Hello makes the
+    /// approval key, then Windows asks an administrator's confirmation
     Install {
         #[arg(long, default_value = "Blindfold")]
         name: String,
-        /// The public key that checks the owner's approvals
-        #[arg(long)]
-        owner_key: std::path::PathBuf,
+        /// A test service: the public half of a test key (as an administrator)
+        #[arg(long, hide = true)]
+        owner_key: Option<std::path::PathBuf>,
+        /// The elevated step: the public half of the owner's Windows Hello key
+        #[arg(long, hide = true)]
+        hello_key: Option<String>,
+        /// The elevated step: the owner's account
+        #[arg(long, hide = true)]
+        owner_sid: Option<String>,
+        /// The elevated step: where its error goes
+        #[arg(long, hide = true)]
+        result: Option<std::path::PathBuf>,
     },
     /// Stop and remove the service; the vault stays in its folder
     Uninstall {
@@ -248,6 +258,117 @@ enum ServiceCmd {
     },
 }
 
+/// The owner's commands sent to the vault's holder; None for a command it does not take.
+fn owner_via_holder(t: &dyn blindfold::holder::Transport, cmd: &Cmd) -> Option<Res<()>> {
+    use blindfold::holder::owner_call;
+    use blindfold::model::{Grant, Pending};
+    use serde_json::json;
+    let pending = |t: &dyn blindfold::holder::Transport| -> Res<Vec<Pending>> {
+        serde_json::from_value(owner_call(t, None, "pending", json!({}))?)
+            .map_err(|e| e.to_string())
+    };
+    let signed = |name: &str, args: serde_json::Value| -> Res<serde_json::Value> {
+        let signer = blindfold::platform::owner_signer()?;
+        println!("Windows Hello: confirm to {name}");
+        owner_call(t, Some(signer.as_ref()), name, args)
+    };
+    let done = match cmd {
+        Cmd::Pending => pending(t).map(|list| {
+            for p in &list {
+                println!(
+                    "{}  {}\n    the session's explanation: {}",
+                    p.id,
+                    p.proposal.describe(),
+                    p.proposal.reason
+                );
+            }
+            if list.is_empty() {
+                println!("No requests.");
+            }
+        }),
+        Cmd::Grants => owner_call(t, None, "grants", json!({}))
+            .and_then(|v| serde_json::from_value::<Vec<Grant>>(v).map_err(|e| e.to_string()))
+            .map(|list| {
+                for g in &list {
+                    println!("{}  {}  (times used: {})", g.id, g.describe(), g.uses);
+                }
+                if list.is_empty() {
+                    println!("No grants.");
+                }
+            }),
+        Cmd::Approve { ids, days, once } => (|| {
+            // Only what is printed here is approved, as with the vault in this process.
+            let shown: Vec<String> = pending(t)?
+                .into_iter()
+                .filter(|p| ids.is_empty() || ids.contains(&p.id))
+                .map(|p| {
+                    println!(
+                        "{}  {}\n    the session's explanation: {}",
+                        p.id,
+                        p.proposal.describe(),
+                        p.proposal.reason
+                    );
+                    p.id
+                })
+                .collect();
+            if shown.is_empty() {
+                return Err("the queue has no such requests".into());
+            }
+            let v = signed("approve", json!({"ids": shown, "days": days, "once": once}))?;
+            println!("Approved: {}", v["approved"]);
+            Ok(())
+        })(),
+        Cmd::Deny { ids } => owner_call(t, None, "deny", json!({ "ids": ids }))
+            .map(|v| println!("Denied: {}", v["denied"])),
+        Cmd::Revoke { ids } => owner_call(t, None, "revoke", json!({ "ids": ids }))
+            .map(|v| println!("Revoked: {}", v["revoked"])),
+        Cmd::Set {
+            reference,
+            label,
+            note,
+            personal,
+            visible,
+            totp,
+            stdin,
+            mailbox,
+            ..
+        } => (|| {
+            if *mailbox {
+                return Err("a mailbox is not kept by the Windows service yet".into());
+            }
+            let r = normalize_ref(reference)?;
+            let value = if *stdin {
+                let mut s = String::new();
+                std::io::stdin()
+                    .read_to_string(&mut s)
+                    .map_err(|e| e.to_string())?;
+                s.trim_end_matches(['\n', '\r']).to_string()
+            } else {
+                read_hidden_from_tty(&format!("Value for bf://{r} (typing is hidden): "))
+                    .ok_or("no value was entered; without a terminal use --stdin")?
+            };
+            let kind = if *totp {
+                "totp"
+            } else if *personal {
+                "personal"
+            } else {
+                "secret"
+            };
+            let args = json!({"ref": r, "value": value, "kind": kind, "hidden": !visible, "label": label, "note": note});
+            let needs = owner_call(t, None, "set_needs_proof", json!({ "ref": r }))?;
+            if needs == true {
+                signed("set", args)?;
+            } else {
+                owner_call(t, None, "set", args)?;
+            }
+            println!("Saved: bf://{r}");
+            Ok(())
+        })(),
+        _ => return None,
+    };
+    Some(done)
+}
+
 fn service(action: ServiceCmd) -> Res<()> {
     if let ServiceCmd::TestKey { folder } = &action {
         let (signer, key) = blindfold::proof::EcdsaSigner::generate()?;
@@ -265,8 +386,31 @@ fn service(action: ServiceCmd) -> Res<()> {
     {
         use blindfold::platform::service as s;
         match action {
-            ServiceCmd::Install { name, owner_key } => {
-                s::install(&name, &owner_key)?;
+            ServiceCmd::Install {
+                name,
+                owner_key,
+                hello_key,
+                owner_sid,
+                result,
+            } => {
+                let done = match (owner_key, hello_key) {
+                    (Some(file), _) => {
+                        s::key_from_file(&file).and_then(|key| s::install(&name, key, owner_sid))
+                    }
+                    (None, Some(public)) => s::install(
+                        &name,
+                        blindfold::proof::OwnerKey {
+                            alg: blindfold::proof::Alg::RsaPkcs1Sha256,
+                            public,
+                        },
+                        owner_sid,
+                    ),
+                    (None, None) => s::install_as_owner(&name),
+                };
+                if let (Err(e), Some(path)) = (&done, &result) {
+                    let _ = std::fs::write(path, e);
+                }
+                done?;
                 println!("Service {name} is installed and running");
             }
             ServiceCmd::Uninstall { name } => {
@@ -347,6 +491,12 @@ fn main() {
 
 fn real_main(cli: Cli) -> Res<()> {
     let source = KeySource::from_env();
+    // Where another process holds the vault (the Windows service), the owner's commands go there.
+    if let Some(t) = blindfold::platform::holder()
+        && let Some(done) = owner_via_holder(t.as_ref(), &cli.cmd)
+    {
+        return done;
+    }
     match cli.cmd {
         Cmd::Mcp => {
             blindfold::mcp::serve();

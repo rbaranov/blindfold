@@ -7,15 +7,20 @@ pub use super::other::*;
 
 mod acl;
 mod dpapi;
+mod elevate;
+mod hello;
 mod pipe;
 pub mod service;
 mod spawn;
 mod wide;
 
-pub use acl::sddl_of;
+pub use acl::{current_user, sddl_of};
 
 use crate::Res;
 use std::sync::OnceLock;
+
+/// How the owner confirms, as the messages name it.
+pub const PRESENCE: &str = "Windows Hello";
 
 pub const KEY_STORE: &str = "the Blindfold service's protected key";
 
@@ -53,12 +58,31 @@ pub fn holder() -> Option<Box<dyn crate::holder::Transport>> {
     if crate::keys::KeySource::from_env().is_test() {
         return None;
     }
-    // A test service is named in BLINDFOLD_SERVICE; the client checks it like the real one.
-    let name = std::env::var("BLINDFOLD_SERVICE")
+    Some(Box::new(pipe_transport(&service_name())))
+}
+
+/// The service the owner's processes go to: `Blindfold`, or a test service named in
+/// BLINDFOLD_SERVICE, which the client checks like the real one.
+pub fn service_name() -> String {
+    std::env::var("BLINDFOLD_SERVICE")
         .ok()
         .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| service::NAME.to_string());
-    Some(Box::new(pipe_transport(&name)))
+        .unwrap_or_else(|| service::NAME.to_string())
+}
+
+/// What signs the owner's approvals: his Windows Hello key. A test service also takes a test
+/// key whose private half is in the file named in BLINDFOLD_OWNER_SIGNING_KEY.
+pub fn owner_signer() -> Res<Box<dyn crate::proof::Signer>> {
+    let name = service_name();
+    if let Some(f) = std::env::var_os("BLINDFOLD_OWNER_SIGNING_KEY").filter(|f| !f.is_empty()) {
+        if name == service::NAME {
+            return Err("the service named Blindfold takes only Windows Hello approvals".into());
+        }
+        return Ok(Box::new(crate::proof::EcdsaSigner::load(
+            std::path::Path::new(&f),
+        )?));
+    }
+    Ok(Box::new(hello::HelloSigner { name }))
 }
 
 /// A client of the service with this name.

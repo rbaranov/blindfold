@@ -246,7 +246,18 @@ pub fn system_browser() -> Box<dyn Browser> {
 
 /// The process that holds the vault, when it is not this one. Here this process opens the
 /// vault itself.
+/// How the owner confirms, as the messages name it.
+#[cfg(not(windows))]
+pub const PRESENCE: &str = "the owner's confirmation";
+
 #[cfg(not(windows))]
 pub fn holder() -> Option<Box<dyn crate::holder::Transport>> {
     None
+}
+
+/// What signs the owner's approvals for a holder in another process. Here there is none: the
+/// vault is opened in this process and the owner confirms with the system's own prompt.
+#[cfg(not(windows))]
+pub fn owner_signer() -> crate::Res<Box<dyn crate::proof::Signer>> {
+    Err("the owner's approvals are signed only for the Windows service".into())
 }

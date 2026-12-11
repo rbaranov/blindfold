@@ -101,6 +101,29 @@ fn the_service_holds_the_vault_and_starts_commands_as_the_owner() {
         .unwrap();
     assert!(!refused.status.success());
 
+    // Installing for real starts with Windows Hello, which a CI runner does not have.
+    let mut hello = Command::new(bin())
+        .args(["service", "install", "--name", "BlindfoldTestHello"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while hello.try_wait().unwrap().is_none() {
+        if started.elapsed().as_secs() > 60 {
+            let _ = hello.kill();
+            panic!("the installation waited for Windows Hello");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let hello = hello.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&hello.stderr).to_string();
+    assert!(
+        !hello.status.success() && said.contains("Windows Hello"),
+        "{said}"
+    );
+    eprintln!("without Windows Hello: {}", said.trim());
+
     let _installed = Installed;
     blindfold(&[
         "service",
@@ -179,6 +202,63 @@ fn the_service_holds_the_vault_and_starts_commands_as_the_owner() {
     assert!(e.contains("batch"), "{e}");
     eprintln!("batch file: {e}");
 
+    // The owner's commands go to the service and sign with the owner's key.
+    let signing = work.join("owner-signing.key").display().to_string();
+    let cli = |args: &[&str], stdin: Option<&str>| -> std::process::Output {
+        use std::io::Write;
+        let mut child = Command::new(bin())
+            .args(args)
+            .env("BLINDFOLD_SERVICE", NAME)
+            .env("BLINDFOLD_OWNER_SIGNING_KEY", &signing)
+            .env_remove("BLINDFOLD_KEY_FILE")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        if let Some(text) = stdin {
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(text.as_bytes())
+                .unwrap();
+        }
+        drop(child.stdin.take());
+        child.wait_with_output().unwrap()
+    };
+    let saved = cli(&["set", "svc/token", "--stdin"], Some("tok-6631-made-up"));
+    assert!(saved.status.success(), "{saved:?}");
+    let queued = tool(
+        &t,
+        "run",
+        json!({"argv": ["cmd", "/d", "/c", "echo %T%"], "env": {"T": "bf://svc/token"}, "reason": "cli"}),
+    )
+    .unwrap_err();
+    assert!(queued.contains("queued"), "{queued}");
+    let listed = cli(&["pending"], None);
+    assert!(
+        String::from_utf8_lossy(&listed.stdout).contains("cli"),
+        "{listed:?}"
+    );
+    let approved = cli(&["approve", "--once"], None);
+    assert!(approved.status.success(), "{approved:?}");
+    let out = tool(
+        &t,
+        "run",
+        json!({"argv": ["cmd", "/d", "/c", "echo %T%"], "env": {"T": "bf://svc/token"}, "reason": "cli"}),
+    )
+    .unwrap();
+    assert!(
+        out["stdout"].as_str().unwrap().contains("[bf://svc/token]"),
+        "{out}"
+    );
+    assert!(!out.to_string().contains("tok-6631-made-up"), "{out}");
+    eprintln!(
+        "owner's commands through the service: {}",
+        String::from_utf8_lossy(&approved.stdout).trim()
+    );
+
     // Nobody else may open an instance of the service's pipe and wait for its clients.
     assert!(second_instance_refused(NAME));
 
@@ -249,4 +329,75 @@ fn fake_server_is_refused() {
     unsafe {
         let _ = CloseHandle(h);
     }
+}
+
+/// The public half of an RSA key made with openssl for the tests (its private half was
+/// deleted), in the form Windows Hello gives it.
+const RSA_SPKI: &str = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAufatlZawe8CmcoSeA6YGc6NyuWRCYEiD+ILGSMRds/97XpYXls4a5TYOcLdKnLHXYnZNjXKc53i0sq31uJsUcBjw+bWsDcQ6Epb2cdKBWj6EXCMAFSppRPnwsbq63q0RPCKK11IhHgtZvpQgi1FL9ePpoj5myt5mTWtxxtEjZ9TakGXyIKwRpAT89ZbZiTv8JzUWORe8xXBP4c6NDH6NKUtKxwvKoEvgs8FVz90zHX50pasyytQSEbeAB4AEA7LH0e/0EtPYaxr1HD/R6iTyZUbRkm7O5LyuyLQoJoKTl1/XbI2E2Qxo1X6emLuv91fBExh9Kt4MIhkcLmEmSAdRcQIDAQAB";
+
+/// The step `blindfold service install` runs as an administrator after Windows Hello made the
+/// key: the key's public half and the owner's account come as arguments.
+#[test]
+fn the_elevated_step_installs_with_a_hello_key() {
+    if std::env::var("BLINDFOLD_SERVICE_TEST").as_deref() != Ok("1") {
+        return;
+    }
+    use base64::Engine;
+    const RSA_NAME: &str = "BlindfoldTestRsa";
+    let spki = base64::engine::general_purpose::STANDARD
+        .decode(RSA_SPKI)
+        .unwrap();
+    let key = blindfold::proof::OwnerKey::rsa_from_spki(&spki).unwrap();
+    let sid = blindfold::platform::current_user().unwrap();
+    let result = std::env::temp_dir().join(format!("bf-result-{}.txt", std::process::id()));
+    let install = || {
+        Command::new(bin())
+            .args([
+                "service",
+                "install",
+                "--name",
+                RSA_NAME,
+                "--hello-key",
+                &key.public,
+            ])
+            .args([
+                "--owner-sid",
+                &sid,
+                "--result",
+                &result.display().to_string(),
+            ])
+            .output()
+            .unwrap()
+    };
+    struct Remove;
+    impl Drop for Remove {
+        fn drop(&mut self) {
+            let _ = Command::new(bin())
+                .args(["service", "uninstall", "--name", "BlindfoldTestRsa"])
+                .status();
+        }
+    }
+    let first = install();
+    let _remove = Remove;
+    assert!(first.status.success(), "{first:?}");
+    let data = PathBuf::from(std::env::var("ProgramData").unwrap()).join(RSA_NAME);
+    let config = std::fs::read_to_string(data.join("owner.json")).unwrap();
+    assert!(
+        config.contains(&sid) && config.contains("rsa-pkcs1-sha256"),
+        "{config}"
+    );
+    let t = blindfold::platform::pipe_transport(RSA_NAME);
+    assert!(t.send(&Request::Challenge).unwrap()["challenge"].is_string());
+
+    // Installing again over a working service is refused, and the reason reaches the owner.
+    let again = install();
+    assert!(!again.status.success());
+    let reason = std::fs::read_to_string(&result).unwrap_or_default();
+    assert!(reason.contains("already installed"), "{reason}");
+    assert!(
+        t.send(&Request::Challenge).is_ok(),
+        "the service still serves"
+    );
+    eprintln!("elevated step: installed with a Hello key; again: {reason}");
+    let _ = std::fs::remove_file(&result);
 }

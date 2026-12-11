@@ -231,7 +231,7 @@
     "a request from another page": "запрос с чужой страницы",
     "no such address": "нет такого адреса",
     "the request body is not JSON": "тело запроса не JSON",
-    "the owner's confirmation (Touch ID or password) was not given": "подтверждение владельца (Touch ID или пароль) не получено",
+    "the owner's confirmation ({how}) was not given": "подтверждение владельца ({how}) не получено",
     "the queue has no such requests": "в очереди нет таких запросов",
     "an empty value is not saved": "пустое значение не сохраняется",
     "record bf://{r} is of another kind. To replace it the owner deletes the old one: blindfold rm {r}": "запись bf://{r} другого вида. Чтобы заменить её, сначала удалите прежнюю на вкладке «Записи»",

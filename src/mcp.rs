@@ -116,7 +116,7 @@ fn tools() -> Value {
         },
         {
             "name": "permit",
-            "description": "Ask whether the owner has allowed an act on a site: register (create an account), accept_terms, oauth_consent, submit_form. An allowed answer is the owner's own advance permission, confirmed with Touch ID. Without one, the request is queued for the owner.",
+            "description": "Ask whether the owner has allowed an act on a site: register (create an account), accept_terms, oauth_consent, submit_form. An allowed answer is the owner's own advance permission, confirmed with his fingerprint, face or PIN. Without one, the request is queued for the owner.",
             "inputSchema": {"type": "object", "required": ["site", "action", "reason"], "properties": {
                 "site": {"type": "string"},
                 "action": {"type": "string"},

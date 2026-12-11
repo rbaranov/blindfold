@@ -212,6 +212,11 @@ fn owner_op(b: &Broker, name: &str, a: &Value) -> Res<Value> {
             Ok(json!({"approved": grants.len()}))
         }
         "deny" => Ok(json!({"denied": b.deny(&ids)?})),
+        // Lets the owner's command ask for a signature only when the holder will want one.
+        "set_needs_proof" => Ok(json!(set_needs_proof(
+            b,
+            &normalize_ref(a["ref"].as_str().unwrap_or(""))?
+        )?)),
         "revoke" => Ok(json!({"revoked": b.revoke(&ids)?})),
         "set" => {
             let r = normalize_ref(a["ref"].as_str().unwrap_or(""))?;
