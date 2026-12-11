@@ -36,12 +36,63 @@ pub struct OwnerKey {
 }
 
 impl OwnerKey {
+    /// A Windows Hello key from the X.509 SubjectPublicKeyInfo Windows gives (the form
+    /// Chromium takes too); kept as the PKCS#1 `RSAPublicKey` inside it, which `ring` checks.
+    pub fn rsa_from_spki(spki: &[u8]) -> Res<OwnerKey> {
+        Ok(OwnerKey::rsa(&rsa_in_spki(spki)?))
+    }
+
     /// A Windows Hello key: RSA, its public half as a PKCS#1 `RSAPublicKey`.
     pub fn rsa(public_der: &[u8]) -> OwnerKey {
         OwnerKey {
             alg: Alg::RsaPkcs1Sha256,
             public: b64().encode(public_der),
         }
+    }
+}
+
+/// One DER element: its tag, its content and what follows it.
+fn der(d: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let tag = *d.first()?;
+    let first = *d.get(1)? as usize;
+    let (len, head) = if first < 0x80 {
+        (first, 2)
+    } else {
+        let n = first & 0x7f;
+        if n == 0 || n > 4 {
+            return None;
+        }
+        let mut len = 0usize;
+        for i in 0..n {
+            len = (len << 8) | *d.get(2 + i)? as usize;
+        }
+        (len, 2 + n)
+    };
+    let content = d.get(head..head.checked_add(len)?)?;
+    Some((tag, content, &d[head + len..]))
+}
+
+/// SEQUENCE { SEQUENCE { rsaEncryption, … }, BIT STRING { 0, RSAPublicKey } }.
+fn rsa_in_spki(spki: &[u8]) -> Res<Vec<u8>> {
+    const RSA_ENCRYPTION: &[u8] = &[
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01,
+    ];
+    let bad = || "the Windows Hello public key is not an RSA key in the expected form".to_string();
+    let (0x30, outer, _) = der(spki).ok_or_else(bad)? else {
+        return Err(bad());
+    };
+    let (0x30, alg, rest) = der(outer).ok_or_else(bad)? else {
+        return Err(bad());
+    };
+    if !alg.starts_with(RSA_ENCRYPTION) {
+        return Err(bad());
+    }
+    let (0x03, bits, _) = der(rest).ok_or_else(bad)? else {
+        return Err(bad());
+    };
+    match bits.split_first() {
+        Some((0, key)) if !key.is_empty() => Ok(key.to_vec()),
+        _ => Err(bad()),
     }
 }
 
@@ -187,6 +238,27 @@ impl Signer for EcdsaSigner {
 
 #[cfg(test)]
 mod tests {
+    /// An RSA key made with openssl for this test only (its private half was deleted), a
+    /// public half in the form Windows Hello gives it, and a PKCS#1 v1.5 SHA-256 signature, as
+    /// Hello makes them.
+    const RSA_SPKI: &str = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAufatlZawe8CmcoSeA6YGc6NyuWRCYEiD+ILGSMRds/97XpYXls4a5TYOcLdKnLHXYnZNjXKc53i0sq31uJsUcBjw+bWsDcQ6Epb2cdKBWj6EXCMAFSppRPnwsbq63q0RPCKK11IhHgtZvpQgi1FL9ePpoj5myt5mTWtxxtEjZ9TakGXyIKwRpAT89ZbZiTv8JzUWORe8xXBP4c6NDH6NKUtKxwvKoEvgs8FVz90zHX50pasyytQSEbeAB4AEA7LH0e/0EtPYaxr1HD/R6iTyZUbRkm7O5LyuyLQoJoKTl1/XbI2E2Qxo1X6emLuv91fBExh9Kt4MIhkcLmEmSAdRcQIDAQAB";
+    const RSA_SIG: &str = "WMAcoDijYGlTj81iSSK8CLGnYm1DtvDgL2fiCkzS7bRpwofK6ozASvXyla7tb1Ld2NF6kPQ8cgTDLzB/FejmuRbSfLt+QNNX8ue0L73E1qSw47lEkyWmlC4/lGMUIZ5w2GwD9yIYy+LSDjdAWqL6QTPz+qAvSpsAFdBdPrnkAqJEQRSpFjedftyv+4bKON0qlSEMthqqwZmuf23ChlRhjDVxfie0aSqZv11L2tvvVyzvAd++SYFRDqc63UaBkuKJOxDh82RbLSZ2r8tBCPCd73lV5muwGyJwHP08UbYhaRpp7q/1W9s8TLYR2q7rWTETjrzATQI7Q+tsCVKwVrhqFw==";
+    const RSA_MSG: &[u8] = b"blindfold-owner-approval-v1\nchallenge-made-up\napprove\n{\"ids\":[\"p1\"],\"once\":true}";
+
+    #[test]
+    fn a_windows_hello_signature_is_checked() {
+        let spki = b64().decode(RSA_SPKI).unwrap();
+        let key = OwnerKey::rsa_from_spki(&spki).unwrap();
+        let sig = b64().decode(RSA_SIG).unwrap();
+        assert!(key.verify(RSA_MSG, &sig));
+        assert!(!key.verify(b"another operation", &sig));
+        let mut broken = sig.clone();
+        broken[10] ^= 1;
+        assert!(!key.verify(RSA_MSG, &broken));
+        assert!(OwnerKey::rsa_from_spki(&spki[..spki.len() - 1]).is_err());
+        assert!(OwnerKey::rsa_from_spki(b"not a key").is_err());
+    }
+
     use super::*;
     use serde_json::json;
 

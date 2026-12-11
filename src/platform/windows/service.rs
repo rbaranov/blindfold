@@ -85,6 +85,8 @@ pub fn key_from_file(path: &std::path::Path) -> Res<OwnerKey> {
 /// account who confirms with an administrator's one stays the owner.
 pub fn install_as_owner(name: &str) -> Res<()> {
     check_name(name)?;
+    // Before the Hello key is replaced: a working service keeps the key it checks against.
+    refuse_if_installed(name)?;
     println!("Windows Hello: confirm to make Blindfold's approval key");
     let key = super::hello::create(name)?;
     let sid = acl::current_user()?;
@@ -127,10 +129,12 @@ pub fn install(name: &str, owner_key: OwnerKey, owner_sid: Option<String>) -> Re
         );
     }
     let owner_sid = match owner_sid {
-        Some(s) if s.starts_with("S-1-5-21-") => s,
+        // A local or domain account, or one of Microsoft Entra ID.
+        Some(s) if s.starts_with("S-1-5-21-") || s.starts_with("S-1-12-1-") => s,
         Some(s) => return Err(format!("{s} is not a person's account")),
         None => acl::current_user()?,
     };
+    refuse_if_installed(name)?;
 
     let data = data_dir(name)?;
     acl::private_dir(&data)?;
@@ -187,6 +191,22 @@ pub fn install(name: &str, owner_key: OwnerKey, owner_sid: Option<String>) -> Re
         "the service did not start; its reason is in {}",
         data.join("service.log").display()
     ))
+}
+
+/// A service of this name is registered. Any account may ask.
+fn installed(name: &str) -> bool {
+    ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+        .and_then(|m| m.open_service(name, ServiceAccess::QUERY_STATUS))
+        .is_ok()
+}
+
+fn refuse_if_installed(name: &str) -> Res<()> {
+    if installed(name) {
+        return Err(format!(
+            "service {name} is already installed. To install it again, first `blindfold service uninstall --name {name}` as an administrator; the vault stays"
+        ));
+    }
+    Ok(())
 }
 
 /// Stops and removes the service and its program. The vault stays where it is.

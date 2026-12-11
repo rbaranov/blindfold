@@ -330,3 +330,74 @@ fn fake_server_is_refused() {
         let _ = CloseHandle(h);
     }
 }
+
+/// The public half of an RSA key made with openssl for the tests (its private half was
+/// deleted), in the form Windows Hello gives it.
+const RSA_SPKI: &str = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAufatlZawe8CmcoSeA6YGc6NyuWRCYEiD+ILGSMRds/97XpYXls4a5TYOcLdKnLHXYnZNjXKc53i0sq31uJsUcBjw+bWsDcQ6Epb2cdKBWj6EXCMAFSppRPnwsbq63q0RPCKK11IhHgtZvpQgi1FL9ePpoj5myt5mTWtxxtEjZ9TakGXyIKwRpAT89ZbZiTv8JzUWORe8xXBP4c6NDH6NKUtKxwvKoEvgs8FVz90zHX50pasyytQSEbeAB4AEA7LH0e/0EtPYaxr1HD/R6iTyZUbRkm7O5LyuyLQoJoKTl1/XbI2E2Qxo1X6emLuv91fBExh9Kt4MIhkcLmEmSAdRcQIDAQAB";
+
+/// The step `blindfold service install` runs as an administrator after Windows Hello made the
+/// key: the key's public half and the owner's account come as arguments.
+#[test]
+fn the_elevated_step_installs_with_a_hello_key() {
+    if std::env::var("BLINDFOLD_SERVICE_TEST").as_deref() != Ok("1") {
+        return;
+    }
+    use base64::Engine;
+    const RSA_NAME: &str = "BlindfoldTestRsa";
+    let spki = base64::engine::general_purpose::STANDARD
+        .decode(RSA_SPKI)
+        .unwrap();
+    let key = blindfold::proof::OwnerKey::rsa_from_spki(&spki).unwrap();
+    let sid = blindfold::platform::current_user().unwrap();
+    let result = std::env::temp_dir().join(format!("bf-result-{}.txt", std::process::id()));
+    let install = || {
+        Command::new(bin())
+            .args([
+                "service",
+                "install",
+                "--name",
+                RSA_NAME,
+                "--hello-key",
+                &key.public,
+            ])
+            .args([
+                "--owner-sid",
+                &sid,
+                "--result",
+                &result.display().to_string(),
+            ])
+            .output()
+            .unwrap()
+    };
+    struct Remove;
+    impl Drop for Remove {
+        fn drop(&mut self) {
+            let _ = Command::new(bin())
+                .args(["service", "uninstall", "--name", "BlindfoldTestRsa"])
+                .status();
+        }
+    }
+    let first = install();
+    let _remove = Remove;
+    assert!(first.status.success(), "{first:?}");
+    let data = PathBuf::from(std::env::var("ProgramData").unwrap()).join(RSA_NAME);
+    let config = std::fs::read_to_string(data.join("owner.json")).unwrap();
+    assert!(
+        config.contains(&sid) && config.contains("rsa-pkcs1-sha256"),
+        "{config}"
+    );
+    let t = blindfold::platform::pipe_transport(RSA_NAME);
+    assert!(t.send(&Request::Challenge).unwrap()["challenge"].is_string());
+
+    // Installing again over a working service is refused, and the reason reaches the owner.
+    let again = install();
+    assert!(!again.status.success());
+    let reason = std::fs::read_to_string(&result).unwrap_or_default();
+    assert!(reason.contains("already installed"), "{reason}");
+    assert!(
+        t.send(&Request::Challenge).is_ok(),
+        "the service still serves"
+    );
+    eprintln!("elevated step: installed with a Hello key; again: {reason}");
+    let _ = std::fs::remove_file(&result);
+}

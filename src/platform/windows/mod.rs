@@ -14,7 +14,7 @@ pub mod service;
 mod spawn;
 mod wide;
 
-pub use acl::sddl_of;
+pub use acl::{current_user, sddl_of};
 
 use crate::Res;
 use std::sync::OnceLock;

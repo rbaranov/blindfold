@@ -3,8 +3,9 @@
 //! public half and checks every approval itself. A signature takes the owner's PIN, face or
 //! finger in the system's own window.
 //!
-//! The key is RSA 2048 and signs with PKCS#1 v1.5 over SHA-256, as Chromium's
-//! `user_verifying_key_win.cc` relies on. The window is the same for every key and does not
+//! The key is RSA 2048, signs the data with PKCS#1 v1.5 over SHA-256, and gives its public
+//! half as an X.509 SubjectPublicKeyInfo: all three as Chromium's `user_verifying_key_win.cc`
+//! uses them, along with the window class it brings to the front. The window is the same for every key and does not
 //! say what is signed: the approval starts in Blindfold, which shows the request first.
 
 use crate::Res;
@@ -85,10 +86,12 @@ pub fn create(name: &str) -> Res<OwnerKey> {
     let public = r
         .Credential()
         .and_then(|c| {
-            c.RetrievePublicKeyWithBlobType(CryptographicPublicKeyBlobType::Pkcs1RsaPublicKey)
+            c.RetrievePublicKeyWithBlobType(
+                CryptographicPublicKeyBlobType::X509SubjectPublicKeyInfo,
+            )
         })
         .map_err(|e| format!("the public half of the Windows Hello key is unknown: {e}"))?;
-    Ok(OwnerKey::rsa(&bytes(&public)?))
+    OwnerKey::rsa_from_spki(&bytes(&public)?)
 }
 
 /// Signs with the owner's Hello key of this name.
