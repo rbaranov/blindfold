@@ -17,7 +17,7 @@ use crate::lang::Lang;
 use crate::model::{Kind, normalize_ref};
 use crate::owner::{Decision, Owner};
 use crate::proof::{Challenges, OwnerKey, Proof, Signer, signed_bytes};
-use crate::run::ClientRunner;
+use crate::run::{ClientRunner, Runner};
 use crate::store::Store;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -51,6 +51,21 @@ pub enum Request {
 /// The operations that widen what sessions may do and so take the owner's signature. `set`
 /// takes it when it replaces a record or adds one a grant already covers (`set_needs_proof`).
 pub const SIGNED: &[&str] = &["approve"];
+
+/// Who sent a request, as far as starting its commands goes.
+pub trait Client {
+    /// A runner that starts a command as this client, with the environment it sent.
+    fn runner(&self, env: BTreeMap<String, String>) -> Box<dyn Runner>;
+}
+
+/// A client of the same account as the holder: the command is started by the holder itself.
+pub struct SameAccount;
+
+impl Client for SameAccount {
+    fn runner(&self, env: BTreeMap<String, String>) -> Box<dyn Runner> {
+        Box::new(ClientRunner { env })
+    }
+}
 
 pub struct Holder {
     dir: PathBuf,
@@ -105,13 +120,13 @@ impl Holder {
         }
     }
 
-    fn broker(&self, signed: bool, env: BTreeMap<String, String>) -> Res<Broker> {
+    fn broker(&self, signed: bool, runner: Box<dyn Runner>) -> Res<Broker> {
         let store = Store::open(&self.dir, &self.source)?;
         let mut b = Broker::with(store, &self.source);
         b.owner = Box::new(SignedOwner {
             signed: Cell::new(signed),
         });
-        b.runner = Box::new(ClientRunner { env });
+        b.runner = runner;
         Ok(b)
     }
 
@@ -124,18 +139,31 @@ impl Holder {
                 .verify(&signed_bytes(&p.challenge, name, args), &p.signature())
     }
 
-    pub fn handle(&self, req: Request) -> Res<Value> {
+    pub fn handle(&self, req: Request, client: &dyn Client) -> Res<Value> {
         match req {
             Request::Challenge => Ok(json!({"challenge": self.challenges.issue()?})),
             Request::Tool { name, args, env } => {
-                crate::mcp::call_with(&self.broker(false, env)?, &name, &args)
+                crate::mcp::call_with(&self.broker(false, client.runner(env))?, &name, &args)
             }
             Request::Owner { name, args, proof } => {
                 let signed = self.signed(&name, &args, proof.as_ref());
-                let b = self.broker(signed, BTreeMap::new())?;
+                let b = self.broker(signed, client.runner(BTreeMap::new()))?;
                 owner_op(&b, &name, &args)
             }
         }
+    }
+
+    /// One line of a request in, one line of the answer out.
+    pub fn answer(&self, line: &str, client: &dyn Client) -> String {
+        let answer = match serde_json::from_str::<Request>(line) {
+            Ok(req) => self.handle(req, client),
+            Err(e) => Err(format!("the request is malformed: {e}")),
+        };
+        match answer {
+            Ok(v) => json!({"ok": v}),
+            Err(e) => json!({"error": e}),
+        }
+        .to_string()
     }
 
     /// Serves one client: a request per line, an answer per line, until the client closes.
@@ -145,14 +173,7 @@ impl Holder {
             if line.trim().is_empty() {
                 continue;
             }
-            let answer = match serde_json::from_str::<Request>(&line) {
-                Ok(req) => self.handle(req),
-                Err(e) => Err(format!("the request is malformed: {e}")),
-            };
-            let out = match answer {
-                Ok(v) => json!({"ok": v}),
-                Err(e) => json!({"error": e}),
-            };
+            let out = self.answer(&line, &SameAccount);
             if writeln!(write, "{out}")
                 .and_then(|_| write.flush())
                 .is_err()

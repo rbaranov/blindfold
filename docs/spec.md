@@ -226,7 +226,7 @@ The end-to-end tests run POSIX commands (`/bin/sh`, shell scripts standing in fo
 
 ### Windows: the vault is held by a service
 
-This is the design the Windows version follows (#27). Built so far: what goes between a client and the holder, and the check of the owner's signature (`src/holder.rs`, `src/proof.rs`); the service itself is not.
+This is the design the Windows version follows (#27). Built so far: what goes between a client and the holder, the check of the owner's signature (`src/holder.rs`, `src/proof.rs`), and the service with its pipe, its folder and commands started as the owner (`src/platform/windows/`). Not built yet: Windows Hello approvals and the installer, so only a test service installs (below), and the owner's commands (`blindfold approve`, `set`, `pending`) and the window do not go through the service yet.
 
 **Why a service.** On the Mac the vault is protected not by Touch ID but by the Keychain: it gives the key silently only to the `blindfold` that created the item, and any other program of the same account, `security` from a session's shell included, waits for the owner's consent. Windows has no such boundary inside one account:
 - Credential Manager and DPAPI give the key to any program of the owner's account without a question: a session's PowerShell reads it with a few lines and opens the whole vault.
@@ -255,6 +255,15 @@ The boundary Windows does have is between accounts. So the key and the values ar
 - The vault key is protected with DPAPI under `LocalSystem` without the machine-wide flag, which would let every account decrypt it.
 - A program is started as the owner with an argument line built and tested by Blindfold (spaces, quotes, trailing backslashes); `.cmd` and `.bat` are refused, because `cmd.exe` reads their arguments by its own rules. The child gets only its three standard handles.
 - A key whose private half is in a file (the tests) is accepted only by a test service; the service named `Blindfold` takes only a Windows Hello key it created at installation.
+- The service serves one account, the one that installed it. When part C brings the installer, the owner's account is named at installation, not taken from the account that confirms UAC: an owner with an ordinary account confirms with a separate administrator one.
+
+**As built (part 1).**
+- `blindfold service install --name <name> --owner-key <file>` (as an administrator) copies the program to `%ProgramFiles%\<name>lindfold.exe`, makes `%ProgramData%\<name>` with the access list `O:BA D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`, writes the owner's account and the public key there, registers the service as `LocalSystem` and waits until it reports running. The service reports running only after its pipe exists; a start that fails writes its reason to `service.log` in the same folder. `blindfold service uninstall --name <name>` removes the service and the program and leaves the vault.
+- The name is `Blindfold` or `BlindfoldTest<letters and digits>`. `Blindfold` is refused until Hello approvals come. A test service takes an ECDSA key; `blindfold service test-key --folder <folder>` (hidden) makes a pair, the private half in a file.
+- The pipe is `\\.\pipe\<name in lower case>`, with the access list `O:SY D:P(A;;FA;;;SY)(A;;0x12008B;;;<owner SID>)`: the owner reads and writes but has no right to open an instance. Remote clients are refused.
+- A client checks, before it sends anything: the server is in session 0; the pipe belongs to `SYSTEM` (only `SYSTEM` or a holder of the restore privilege can make it so); when Windows says which program serves it, that program is `%ProgramFiles%\<name>lindfold.exe`. `blindfold mcp` goes to `Blindfold`, or to the test service named in `BLINDFOLD_SERVICE`; with `BLINDFOLD_KEY_FILE` set it opens a test vault itself, as on other systems.
+- A command: the program is found with the client's `PATH`, acting as the client; then `CreateProcessAsUserW` with a primary token made from the client's, on `winsta0\default`, suspended, put into a job that stops every process of the command, then resumed. The time limit ends the job.
+- The other tools (`http`, `mail_code`, `generate`, `list`, `request_grant`, `permit`) open no file and start no program by a path from the request, so the service runs them as itself. The browser and desktop tools refuse on Windows.
 
 **How situations differ and what covers it.** The rule is one for every system: the key is held by an identity the agent cannot act as, and an approval is a signature the holder checks itself.
 
@@ -430,7 +439,13 @@ Other operating systems:
 | 60 | On the Mac: `cargo test`, then `blindfold doctor` from this build | The same number of passed tests as on `main`; `doctor` says what it said before |
 | 61 | `cargo test --lib -- holder proof` | Passes: a session's request waits in the queue; an approval without a signature, with a stranger's key or with a signature over another operation is refused; the owner's signature approves; the command gets the value and its answer has `[bf://…]` instead; a challenge serves one operation |
 
-Windows, when part 1 of «Windows: the vault is held by a service» is built (on a Windows computer, under an ordinary account and under an administrator one):
+Windows, the test service (CI does this on every pull request, as an administrator):
+
+| # | Action | Expected result |
+|---|---|---|
+| 61a | `BLINDFOLD_SERVICE_TEST=1 cargo test --test windows_service -- --nocapture` as an administrator | Passes and prints each stage: the folder's access list; `cmd /c whoami` run through the service prints this account, not `nt authority\system`, and `[bf://svc/token]` instead of the value; a command that outlives its 3-second limit is stopped with its child; a `.cmd` file is refused; another instance of the pipe cannot be made; a pipe served by an ordinary program is refused before anything is sent. The service `BlindfoldTestCI` is removed at the end |
+
+Windows, when Hello approvals and the installer are built (on a Windows computer, under an ordinary account and under an administrator one):
 
 | # | Action | Expected result |
 |---|---|---|

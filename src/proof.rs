@@ -146,6 +146,23 @@ impl EcdsaSigner {
     }
 }
 
+impl EcdsaSigner {
+    /// A test key's private half, in a file only its owner reads.
+    pub fn save(&self, path: &std::path::Path) -> Res<()> {
+        crate::keys::write_private(path, b64().encode(&self.pkcs8).as_bytes())
+    }
+
+    pub fn load(path: &std::path::Path) -> Res<EcdsaSigner> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("{} cannot be read: {e}", path.display()))?;
+        Ok(EcdsaSigner {
+            pkcs8: b64()
+                .decode(text.trim())
+                .map_err(|_| "the test key is malformed")?,
+        })
+    }
+}
+
 impl Signer for EcdsaSigner {
     fn sign(&self, msg: &[u8]) -> Res<Vec<u8>> {
         use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair};

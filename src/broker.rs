@@ -533,11 +533,6 @@ impl Broker {
     ) -> Res<Value> {
         let (name, args) = argv.split_first().ok_or("argv is empty")?;
         let cwd_path = cwd.map(PathBuf::from);
-        if let Some(d) = &cwd_path
-            && !d.is_dir()
-        {
-            return Err(format!("there is no folder {}", d.display()));
-        }
         let program = self.runner.resolve(name, cwd_path.as_deref())?;
         let mut refs = Vec::new();
         let mut env_refs = BTreeMap::new();
