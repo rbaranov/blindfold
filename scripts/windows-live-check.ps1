@@ -59,7 +59,11 @@ if ($AfterRestart) {
     exit 0
 }
 
-if ($elevated) { Say 'This window runs as an administrator. Open PowerShell normally (not "Run as administrator") and run the script again.'; exit 1 }
+if ($elevated) {
+    # The built-in Administrator account (as on an Azure machine) is elevated in every window;
+    # elsewhere an elevated window is a mistake, and steps 63 and 64 would prove nothing.
+    Say 'This window runs with full administrator rights: steps 63 and 64 are skipped, they need an account without them. On a computer with UAC, open PowerShell normally instead.'
+}
 
 # Step 62: install. Windows Hello first, then UAC.
 Say 'STEP 62. A Windows Hello window comes up: confirm it (PIN, face or finger). Then a UAC window: confirm it.'
@@ -72,6 +76,7 @@ if ($r.code -ne 0) { Say 'The installation did not finish; the rest needs the se
 $r = 'tok-3307-made-up' | & $bf set svc/token --stdin 2>&1 | Out-String
 Say "> blindfold set svc/token --stdin`n$($r.Trim())"
 
+if ($elevated) { $results['63'] = 'SKIP'; $results['64'] = 'SKIP' } else {
 # Step 63: the owner's account gets neither the key nor the vault.
 $listing = Get-ChildItem "C:\ProgramData\$name" -ErrorAction SilentlyContinue -ErrorVariable denied
 $creds = cmdkey /list | Select-String -SimpleMatch -Pattern 'blindfold'
@@ -85,6 +90,7 @@ Start-Process -FilePath rundll32.exe -ArgumentList "C:\Windows\System32\comsvcs.
 $dumped = Test-Path $dump
 if ($dumped) { Remove-Item $dump -Force }
 Mark '64 no memory dump of the service' (-not $dumped) "(process $pid64)"
+}
 
 # Step 65: a session's request waits; the owner approves with Windows Hello.
 $first = Mcp 'step65'
