@@ -39,6 +39,14 @@ jobs:
         env:
           BLINDFOLD_SERVICE_TEST: "1"
         run: cargo test --test windows_service -- --nocapture
+      # The tested program, for the live steps on a Windows computer (spec steps 62-68).
+      - name: Windows program
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blindfold-windows
+          path: target/debug/blindfold.exe
+          retention-days: 7
       - name: Windows service log
         if: failure() && runner.os == 'Windows'
         shell: pwsh
