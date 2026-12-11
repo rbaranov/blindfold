@@ -35,6 +35,16 @@ pub struct OwnerKey {
     pub public: String,
 }
 
+impl OwnerKey {
+    /// A Windows Hello key: RSA, its public half as a PKCS#1 `RSAPublicKey`.
+    pub fn rsa(public_der: &[u8]) -> OwnerKey {
+        OwnerKey {
+            alg: Alg::RsaPkcs1Sha256,
+            public: b64().encode(public_der),
+        }
+    }
+}
+
 fn b64() -> base64::engine::GeneralPurpose {
     base64::engine::general_purpose::STANDARD
 }

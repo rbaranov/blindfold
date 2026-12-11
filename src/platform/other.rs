@@ -250,3 +250,10 @@ pub fn system_browser() -> Box<dyn Browser> {
 pub fn holder() -> Option<Box<dyn crate::holder::Transport>> {
     None
 }
+
+/// What signs the owner's approvals for a holder in another process. Here there is none: the
+/// vault is opened in this process and the owner confirms with the system's own prompt.
+#[cfg(not(windows))]
+pub fn owner_signer() -> crate::Res<Box<dyn crate::proof::Signer>> {
+    Err("the owner's approvals are signed only for the Windows service".into())
+}

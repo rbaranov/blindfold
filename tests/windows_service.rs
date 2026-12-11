@@ -101,6 +101,29 @@ fn the_service_holds_the_vault_and_starts_commands_as_the_owner() {
         .unwrap();
     assert!(!refused.status.success());
 
+    // Installing for real starts with Windows Hello, which a CI runner does not have.
+    let mut hello = Command::new(bin())
+        .args(["service", "install", "--name", "BlindfoldTestHello"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while hello.try_wait().unwrap().is_none() {
+        if started.elapsed().as_secs() > 60 {
+            let _ = hello.kill();
+            panic!("the installation waited for Windows Hello");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let hello = hello.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&hello.stderr).to_string();
+    assert!(
+        !hello.status.success() && said.contains("Windows Hello"),
+        "{said}"
+    );
+    eprintln!("without Windows Hello: {}", said.trim());
+
     let _installed = Installed;
     blindfold(&[
         "service",
@@ -178,6 +201,63 @@ fn the_service_holds_the_vault_and_starts_commands_as_the_owner() {
     .unwrap_err();
     assert!(e.contains("batch"), "{e}");
     eprintln!("batch file: {e}");
+
+    // The owner's commands go to the service and sign with the owner's key.
+    let signing = work.join("owner-signing.key").display().to_string();
+    let cli = |args: &[&str], stdin: Option<&str>| -> std::process::Output {
+        use std::io::Write;
+        let mut child = Command::new(bin())
+            .args(args)
+            .env("BLINDFOLD_SERVICE", NAME)
+            .env("BLINDFOLD_OWNER_SIGNING_KEY", &signing)
+            .env_remove("BLINDFOLD_KEY_FILE")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        if let Some(text) = stdin {
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(text.as_bytes())
+                .unwrap();
+        }
+        drop(child.stdin.take());
+        child.wait_with_output().unwrap()
+    };
+    let saved = cli(&["set", "svc/token", "--stdin"], Some("tok-6631-made-up"));
+    assert!(saved.status.success(), "{saved:?}");
+    let queued = tool(
+        &t,
+        "run",
+        json!({"argv": ["cmd", "/d", "/c", "echo %T%"], "env": {"T": "bf://svc/token"}, "reason": "cli"}),
+    )
+    .unwrap_err();
+    assert!(queued.contains("queued"), "{queued}");
+    let listed = cli(&["pending"], None);
+    assert!(
+        String::from_utf8_lossy(&listed.stdout).contains("cli"),
+        "{listed:?}"
+    );
+    let approved = cli(&["approve", "--once"], None);
+    assert!(approved.status.success(), "{approved:?}");
+    let out = tool(
+        &t,
+        "run",
+        json!({"argv": ["cmd", "/d", "/c", "echo %T%"], "env": {"T": "bf://svc/token"}, "reason": "cli"}),
+    )
+    .unwrap();
+    assert!(
+        out["stdout"].as_str().unwrap().contains("[bf://svc/token]"),
+        "{out}"
+    );
+    assert!(!out.to_string().contains("tok-6631-made-up"), "{out}");
+    eprintln!(
+        "owner's commands through the service: {}",
+        String::from_utf8_lossy(&approved.stdout).trim()
+    );
 
     // Nobody else may open an instance of the service's pipe and wait for its clients.
     assert!(second_instance_refused(NAME));

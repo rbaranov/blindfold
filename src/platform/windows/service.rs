@@ -72,19 +72,65 @@ struct Config {
     owner_key: OwnerKey,
 }
 
-/// Run by an administrator. Copies this program to `Program Files`, prepares the protected
-/// folder, registers the service and starts it. The vault and its key are made by the service
-/// itself at its first start, so they are protected under its own account.
-pub fn install(name: &str, owner_key_file: &std::path::Path) -> Res<()> {
+/// A test key's public half from a file (`blindfold service test-key`).
+pub fn key_from_file(path: &std::path::Path) -> Res<OwnerKey> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("{} cannot be read: {e}", path.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("the approval key is malformed: {e}"))
+}
+
+/// Run by the owner in his own account, not as an administrator: Windows Hello makes his
+/// approval key, then Windows asks an administrator's confirmation (UAC) for the rest. The
+/// owner's account is passed to the elevated step by name, so an owner with an ordinary
+/// account who confirms with an administrator's one stays the owner.
+pub fn install_as_owner(name: &str) -> Res<()> {
     check_name(name)?;
-    if name == NAME {
-        return Err("the service named Blindfold takes approvals from Windows Hello, which comes in the next version of Blindfold. Until then only a test service is installed".into());
+    println!("Windows Hello: confirm to make Blindfold's approval key");
+    let key = super::hello::create(name)?;
+    let sid = acl::current_user()?;
+    let result = std::env::temp_dir().join(format!("blindfold-install-{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&result);
+    let args = [
+        "service".to_string(),
+        "install".into(),
+        "--name".into(),
+        name.into(),
+        "--hello-key".into(),
+        key.public.clone(),
+        "--owner-sid".into(),
+        sid,
+        "--result".into(),
+        result.display().to_string(),
+    ];
+    println!("Windows asks an administrator's confirmation to install the service");
+    let code = super::elevate::run_elevated(&args)?;
+    let text = std::fs::read_to_string(&result).unwrap_or_default();
+    let _ = std::fs::remove_file(&result);
+    if code == 0 {
+        Ok(())
+    } else if text.trim().is_empty() {
+        Err(format!("the installation did not finish (code {code})"))
+    } else {
+        Err(text.trim().to_string())
     }
-    let text = std::fs::read_to_string(owner_key_file)
-        .map_err(|e| format!("{} cannot be read: {e}", owner_key_file.display()))?;
-    let owner_key: OwnerKey =
-        serde_json::from_str(&text).map_err(|e| format!("the approval key is malformed: {e}"))?;
-    let owner_sid = acl::current_user()?;
+}
+
+/// Run as an administrator. Copies this program to `Program Files`, prepares the protected
+/// folder, registers the service and starts it. The vault and its key are made by the service
+/// itself at its first start, so they are protected under its own account. `owner_sid` names
+/// the account the service serves; without it, the account running this.
+pub fn install(name: &str, owner_key: OwnerKey, owner_sid: Option<String>) -> Res<()> {
+    check_name(name)?;
+    if name == NAME && owner_key.alg != crate::proof::Alg::RsaPkcs1Sha256 {
+        return Err(
+            "the service named Blindfold takes only a Windows Hello key: `blindfold service install` without --owner-key, from the owner's account".into(),
+        );
+    }
+    let owner_sid = match owner_sid {
+        Some(s) if s.starts_with("S-1-5-21-") => s,
+        Some(s) => return Err(format!("{s} is not a person's account")),
+        None => acl::current_user()?,
+    };
 
     let data = data_dir(name)?;
     acl::private_dir(&data)?;
