@@ -17,6 +17,7 @@
 //! | `own_group`, `kill_tree` | A command and everything it started, stopped together |
 //! | `private_file`, `private_dir` | Files only the owner's account reads |
 //! | `autostart` | Starting the window at login |
+//! | `holder` | The process that holds the vault when it is not this one (`holder.rs`) |
 //!
 //! A system without an implementation of an item refuses with a plain sentence instead of
 //! guessing: no value goes anywhere Blindfold cannot establish.
@@ -33,13 +34,12 @@ pub use other::*;
 
 use std::path::PathBuf;
 
-/// The folders a bare program name is looked for in: `PATH`, absolute folders only.
-pub fn path_dirs() -> Vec<PathBuf> {
-    std::env::var_os("PATH")
-        .map(|p| {
-            std::env::split_paths(&p)
-                .filter(|d| d.is_absolute())
-                .collect()
-        })
-        .unwrap_or_default()
+/// The folders a bare program name is looked for in: the given `PATH`, absolute folders only.
+pub fn path_dirs(path: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+    path.map(|p| {
+        std::env::split_paths(p)
+            .filter(|d| d.is_absolute())
+            .collect()
+    })
+    .unwrap_or_default()
 }

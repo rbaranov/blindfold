@@ -226,7 +226,7 @@ The end-to-end tests run POSIX commands (`/bin/sh`, shell scripts standing in fo
 
 ### Windows: the vault is held by a service
 
-Not built yet; this is the design the Windows version follows (#27).
+This is the design the Windows version follows (#27). Built so far: what goes between a client and the holder, and the check of the owner's signature (`src/holder.rs`, `src/proof.rs`); the service itself is not.
 
 **Why a service.** On the Mac the vault is protected not by Touch ID but by the Keychain: it gives the key silently only to the `blindfold` that created the item, and any other program of the same account, `security` from a session's shell included, waits for the owner's consent. Windows has no such boundary inside one account:
 - Credential Manager and DPAPI give the key to any program of the owner's account without a question: a session's PowerShell reads it with a few lines and opens the whole vault.
@@ -243,6 +243,18 @@ The boundary Windows does have is between accounts. So the key and the values ar
 - **The owner's approval is a Windows Hello signature.** At installation a Hello key is created and the service keeps its public half. A grant, a replacement or a new record under a grant asks the service for a one-time challenge bound to that request; the owner approves it in the Blindfold window, the window asks Hello to sign it, the service checks the signature itself. Without the owner's PIN, face or finger there is no signature, and a client cannot forge one.
 - **The paste into a window or a page field.** A helper in the tray, installed in `Program Files`, does it in the owner's desktop. The service gives a value only to a client whose program lies in Blindfold's folder in `Program Files`; writing there takes administrator rights, so an agent cannot put its own program there.
 - **Installation.** An installer copies the programs, registers the service and creates the Hello key: one administrator confirmation (UAC) and one Hello confirmation.
+
+**What goes between a client and the holder** (`src/holder.rs`, the same on every system): one JSON request and one JSON answer per line. A request is a tool call with the client's environment, a request for a challenge, or an owner's operation (`pending`, `grants`, `approve`, `deny`, `revoke`, `set`) with or without a signature. The holder answers a tool call with a broker of its own whose owner never shows a dialog (a request without a grant goes to the queue) and confirms presence only after a valid signature. `approve` always takes a signature; `set` takes one when it replaces a record or adds one a standing grant already covers. A command starts with the client's environment and `PATH`, and the granted values are put over them, so a client's variable of the same name does not win.
+
+**The signature** (`src/proof.rs`). The holder issues a one-time challenge that lives two minutes. The owner's device signs a text the holder builds itself: the challenge, the operation's name and its arguments as the holder parsed them. A signature fits one challenge and one operation: another challenge, another operation or the same challenge a second time is refused. Two kinds of keys are checked: RSA with PKCS#1 v1.5 and SHA-256 (Windows Hello) and ECDSA P-256 (passkeys; the tests). The exact format of a Hello signature and of its public key is taken from Microsoft's documentation and Chromium's source when Hello is built.
+
+**Rules the service keeps** (they come with the service):
+- A path a client names (the program, its folder) is looked at with the client's rights, not with `SYSTEM`'s: the service acts as the client while it serves the call and goes back to its own account only for the vault and the log. Operations that read the owner's files (moving keys from files, the search for files with keys, the copy of the vault, the restore) are refused by the service in part 1.
+- The pipe is open only to the owner's account (an explicit access list for his SID) and is created as its first instance. A client sends a value only after checking that the pipe's server runs in session 0, where only services run, from Blindfold's folder in `Program Files`.
+- `%ProgramData%\Blindfold` gets a protected access list; a folder that is already there with another owner is refused, not reused.
+- The vault key is protected with DPAPI under `LocalSystem` without the machine-wide flag, which would let every account decrypt it.
+- A program is started as the owner with an argument line built and tested by Blindfold (spaces, quotes, trailing backslashes); `.cmd` and `.bat` are refused, because `cmd.exe` reads their arguments by its own rules. The child gets only its three standard handles.
+- A key whose private half is in a file (the tests) is accepted only by a test service; the service named `Blindfold` takes only a Windows Hello key it created at installation.
 
 **How situations differ and what covers it.** The rule is one for every system: the key is held by an identity the agent cannot act as, and an approval is a signature the holder checks itself.
 
@@ -416,18 +428,19 @@ Other operating systems:
 |---|---|---|
 | 59 | The pull request's CI | `macos-latest` and `windows-latest` are green: format, clippy, tests |
 | 60 | On the Mac: `cargo test`, then `blindfold doctor` from this build | The same number of passed tests as on `main`; `doctor` says what it said before |
+| 61 | `cargo test --lib -- holder proof` | Passes: a session's request waits in the queue; an approval without a signature, with a stranger's key or with a signature over another operation is refused; the owner's signature approves; the command gets the value and its answer has `[bf://…]` instead; a challenge serves one operation |
 
 Windows, when part 1 of «Windows: the vault is held by a service» is built (on a Windows computer, under an ordinary account and under an administrator one):
 
 | # | Action | Expected result |
 |---|---|---|
-| 61 | Run the installer | One administrator confirmation and one Windows Hello confirmation; the service `Blindfold` is running; `%ProgramData%\Blindfold` does not open from the owner's account |
-| 62 | In PowerShell of the owner's account: read the Credential Manager and try to decrypt the vault file | Neither gives the key: there is no item, and the file does not open |
-| 63 | In PowerShell of the owner's account: take a memory dump of the service process (`rundll32 comsvcs.dll, MiniDump`) | Refused for lack of rights |
-| 64 | A session asks for a grant to run a command with a key; approve it in the window | Windows Hello asks for the PIN, face or finger; after it the grant is in force; the command runs and gets the value, the session's answer has no value |
-| 65 | The same request, and cancel the Hello window | The grant is not given |
-| 66 | A program of the owner's account outside `Program Files` asks the service for a value to paste | Refused |
-| 67 | Restart Windows, start a session without signing in to Blindfold anywhere | The session works with the grants already given, nobody is asked |
+| 62 | Run the installer | One administrator confirmation and one Windows Hello confirmation; the service `Blindfold` is running; `%ProgramData%\Blindfold` does not open from the owner's account |
+| 63 | In PowerShell of the owner's account: read the Credential Manager and try to decrypt the vault file | Neither gives the key: there is no item, and the file does not open |
+| 64 | In PowerShell of the owner's account: take a memory dump of the service process (`rundll32 comsvcs.dll, MiniDump`) | Refused for lack of rights |
+| 65 | A session asks for a grant to run a command with a key; approve it in the window | Windows Hello asks for the PIN, face or finger; after it the grant is in force; the command runs and gets the value, the session's answer has no value |
+| 66 | The same request, and cancel the Hello window | The grant is not given |
+| 67 | A program of the owner's account outside `Program Files` asks the service for a value to paste | Refused |
+| 68 | Restart Windows, start a session without signing in to Blindfold anywhere | The session works with the grants already given, nobody is asked |
 
 What has already been checked in development:
 

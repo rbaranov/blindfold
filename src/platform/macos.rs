@@ -542,6 +542,12 @@ impl Browser for Chrome {
     }
 }
 
+/// The process that holds the vault, when it is not this one. Here this process opens the
+/// vault itself.
+pub fn holder() -> Option<Box<dyn crate::holder::Transport>> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

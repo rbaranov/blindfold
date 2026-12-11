@@ -21,6 +21,7 @@ pub struct Broker {
     pub owner: Box<dyn Owner>,
     pub browser: Box<dyn Browser>,
     pub desktop: Box<dyn Desktop>,
+    pub runner: Box<dyn run::Runner>,
     pub audit: Audit,
     pub test_mode: bool,
 }
@@ -97,6 +98,7 @@ impl Broker {
             _ => Box::new(crate::platform::SystemDesktop),
         };
         Broker {
+            runner: Box::new(run::LocalRunner),
             desktop,
             audit: Audit::new(store.dir()),
             owner: crate::owner::for_source(source),
@@ -450,7 +452,7 @@ impl Broker {
                     return Err("«**» is allowed only as the last argument".into());
                 }
                 Dest::Command {
-                    program: run::resolve_program(&program, None)?,
+                    program: self.runner.resolve(&program, None)?,
                     argv,
                     env,
                     stdin,
@@ -536,7 +538,7 @@ impl Broker {
         {
             return Err(format!("there is no folder {}", d.display()));
         }
-        let program = run::resolve_program(name, cwd_path.as_deref())?;
+        let program = self.runner.resolve(name, cwd_path.as_deref())?;
         let mut refs = Vec::new();
         let mut env_refs = BTreeMap::new();
         for (k, r) in env {
@@ -595,7 +597,7 @@ impl Broker {
             let value_of = |name: &str| data.items.get(name).and_then(|i| deliverable(i).ok());
             stdin = Some(http::substitute(text, http::Encode::Raw, &value_of));
         }
-        let out = run::run(run::RunSpec {
+        let out = self.runner.run(run::RunSpec {
             program,
             args: args.to_vec(),
             env: env_values,
