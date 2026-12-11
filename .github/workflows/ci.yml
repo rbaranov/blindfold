@@ -39,13 +39,22 @@ jobs:
         env:
           BLINDFOLD_SERVICE_TEST: "1"
         run: cargo test --test windows_service -- --nocapture
-      # The tested program, for the live steps on a Windows computer (spec steps 62-68).
+      # The tested program and the live check script, for spec steps 62-68 on a Windows computer.
+      - name: Windows live check kit
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\scripts\windows-live-check.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
+          New-Item -ItemType Directory -Force kit | Out-Null
+          Copy-Item target\debug\blindfold.exe, scripts\windows-live-check.ps1 kit\
       - name: Windows program
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blindfold-windows
-          path: target/debug/blindfold.exe
+          path: kit/
           retention-days: 7
       - name: Windows service log
         if: failure() && runner.os == 'Windows'

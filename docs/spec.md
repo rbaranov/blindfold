@@ -448,7 +448,7 @@ Windows, the test service (CI does this on every pull request, as an administrat
 |---|---|---|
 | 61a | `BLINDFOLD_SERVICE_TEST=1 cargo test --test windows_service -- --nocapture` as an administrator | Passes and prints each stage: the folder's access list; `cmd /c whoami` run through the service prints this account, not `nt authority\system`, and `[bf://svc/token]` instead of the value; a command that outlives its 3-second limit is stopped with its child; a `.cmd` file is refused; another instance of the pipe cannot be made; a pipe served by an ordinary program is refused before anything is sent; `blindfold set`, `pending` and `approve` work through the service with the test key; `blindfold service install` without a key stops at Windows Hello, which the runner does not have. The service `BlindfoldTestCI` is removed at the end |
 
-Windows, when Hello approvals and the installer are built (on a Windows computer, under an ordinary account and under an administrator one):
+Windows with a real Windows Hello (Windows 11 with a PIN, face or finger; under an ordinary account and under an administrator one). Preparation: the artifact `blindfold-windows` of the pull request's last CI run holds `blindfold.exe` and `windows-live-check.ps1`; unpack both into one folder and run the script in PowerShell of the owner's account, not as an administrator. It walks steps 62–66 by itself, says before each Windows Hello or UAC window what to do, installs the test service `BlindfoldTestHello` with a made-up value, and writes `blindfold-check.txt`. After a restart, `-AfterRestart` checks step 68; `-Uninstall` removes the service. Step 67 belongs to part 2 (the tray helper).
 
 | # | Action | Expected result |
 |---|---|---|
