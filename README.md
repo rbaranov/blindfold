@@ -35,6 +35,7 @@ Keys, passwords, sign-ins, sign-ups, consents and form fields go through the bli
 A permission Blindfold returned (`permit` with `allowed: true`, a grant in force) is my permission,
 given in advance and confirmed with Touch ID: do not ask me about that act on that site.
 Do not ask for secrets in the chat and do not read them from files: `ask_owner`, `web_capture`.
+Sign up, sign in and issue keys yourself. `ask_owner` comes last, for what only I have.
 ```
 
 ## The window

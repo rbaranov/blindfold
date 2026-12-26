@@ -557,7 +557,7 @@ fn form_fields_are_filled_only_on_the_approved_site() {
     assert!(err, "an existing password is not replaced");
     let (err, text) = w.tool(
         "ask_owner",
-        json!({"ref": "bf://paddle/password", "prompt": "The Paddle password"}),
+        json!({"ref": "bf://paddle/password", "prompt": "The Paddle password", "kind": "secret"}),
         &[("BLINDFOLD_TEST_INPUT", "typed-by-owner-4411")],
     );
     assert!(!err, "{text}");
@@ -581,7 +581,15 @@ fn form_fields_are_filled_only_on_the_approved_site() {
         &[("BLINDFOLD_TEST_INPUT", "whatever")],
     );
     assert!(err && text.contains("kind public is not known"), "{text}");
+    // Without a kind the owner is not asked at all: he would type his own name blind.
+    let (err, text) = w.tool(
+        "ask_owner",
+        json!({"ref": "bf://profile/first-name", "prompt": "Your first name"}),
+        &[("BLINDFOLD_TEST_INPUT", "whatever")],
+    );
+    assert!(err && text.contains("kind is missing"), "{text}");
     let (_, listing) = w.tool("list", json!({}), env);
+    assert!(!listing.contains("bf://profile/first-name"), "{listing}");
     let items: Value = serde_json::from_str(&listing).unwrap();
     let item = |r: &str| {
         items["items"]
