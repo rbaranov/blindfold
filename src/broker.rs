@@ -139,7 +139,7 @@ impl Broker {
         for r in refs {
             let Some(item) = data.items.get(r) else {
                 return Err(format!(
-                    "the vault has no record bf://{r}. The list tool shows what there is; the owner adds a new value through ask_owner or in the Blindfold window, tab Records"
+                    "the vault has no record bf://{r}. Look in list for the same value under another name; if there is none, get it yourself where you can (generate for a new password, a sign-up or a sign-in, then web_capture for the key it issues). ask_owner is for a value only the owner has"
                 ));
             };
             // The mailbox goes to the mail reader and nowhere else, whatever a grant says.
@@ -1044,17 +1044,20 @@ impl Broker {
     }
 
     /// The owner types a value into Blindfold's own box instead of pasting it into the chat.
-    /// `kind` says what the value is: `secret` (the default) and `personal` are hidden from the
-    /// model and typed hidden; `visible` is a value that is not secret (an address, a company's
-    /// name): the owner sees what he types, and sessions see the value in `list`.
+    /// `kind` says what the value is: `secret` and `personal` are hidden from the model and typed
+    /// hidden; `visible` is a value that is not secret (an address, a company's name): the owner
+    /// sees what he types, and sessions see the value in `list`. There is no default: with one, a
+    /// session that did not think about the kind would make the owner type his own name blind.
     pub fn ask_owner(&self, r: &str, prompt: &str, kind: Option<&str>) -> Res<Value> {
-        let (kind, hidden) = match kind.unwrap_or("secret") {
-            "secret" => (Kind::Secret, true),
-            "personal" => (Kind::Personal, true),
-            "visible" => (Kind::Personal, false),
-            other => {
+        const KINDS: &str = "visible (not secret: a person's name, an email address, a company name; the owner sees what he types, you see it in list), personal (form data hidden from you: an IBAN, an ID number) or secret (a password, a key, a token)";
+        let (kind, hidden) = match kind {
+            Some("secret") => (Kind::Secret, true),
+            Some("personal") => (Kind::Personal, true),
+            Some("visible") => (Kind::Personal, false),
+            Some(other) => return Err(format!("kind {other} is not known: {KINDS}")),
+            None => {
                 return Err(format!(
-                    "kind {other} is not known: secret (a password, a key, a token), personal (form data hidden from you) or visible (a value that is not secret)"
+                    "the owner was not asked: kind is missing. Say what the value is: {KINDS}"
                 ));
             }
         };

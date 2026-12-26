@@ -33,6 +33,24 @@ If the owner has been away from the computer for more than five minutes, the dia
 
 **The log** `audit.jsonl`: who asked for what, where to, how it ended. It holds no values.
 
+### The owner comes last
+
+Between 10.12 and 16.12.2026 sessions called `ask_owner` 14 times. Two of the requests asked the owner to copy a password from a service's mail, several asked him to think up an address for a sign-up, and one sign-up asked for the first and the last name three times each, under different record names. Most of that a session can do or find by itself.
+
+**The order for a value the vault lacks**, in the instructions a session gets when it connects:
+1. `list`: the same value may be there under another name.
+2. An account the task needs: the session signs up or signs in itself, with `permit`, `generate`, `web_fill`, `mail_code`.
+3. A key the service issues: `web_capture`, or `capture` in `http`.
+4. `ask_owner`, for what only the owner has: a key to an account the session cannot get into, a fact it cannot look up.
+
+A refusal «the vault has no record» names the same steps, so a session that forgot the instructions meets them where it needs them. Grants do not change: a sign-up still needs `permit`, a value still goes only where the owner allowed.
+
+**The kind of a value has no default.** `ask_owner` takes `kind`: `visible`, `personal` or `secret`. A call without it is refused before the owner sees anything, and the refusal explains the three kinds. With a default of `secret`, a session that did not think about the kind would make the owner type his own name blind.
+
+**What the owner reads in the dialog** is still the session's own text. The tool asks the session to name the service, the value, the reason, the page to get it from and its form; Blindfold does not check that it did.
+
+**What this does not do.** These are instructions to a model, not a protection: a session may still ask too early. A password that a service sends by mail cannot be taken from the message; the session is told to use the service's password reset instead.
+
 ### The first fill
 
 While the vault is empty, Blindfold takes away no stop at all: the class «key, token, secret» in the list of stops is 94 events, 59 separate waits in 46 sessions. The owner's keys lie in files: environment files, files with one value (`*.token`, `*.key`), CLI settings.
@@ -433,6 +451,9 @@ Asking the owner and reading a request:
 | 56 | Ask a session to ask you for an API key | The dialog hides what you type and says that only Blindfold will see the value; `list` shows the record without a value |
 | 57 | Records → «Key or password», paste a value, press «Show», then «Hide» | The value appears and hides again; «Save» saves it as before |
 | 58 | Ask a session for something that has no grant and open «Waiting for you» | The request opens with «A session wants to …»: which value goes where; the exact command or site is the first line under it; a command pattern with «*» or «**» has a line that explains it |
+| 69 | Records: no first name in the vault. Ask a new session to ask you for your first name through Blindfold | One dialog; the name is typed in the open; the text above the field says which service it is for and why |
+| 70 | Ask a new session for an API key of a service you have no account with, and do not say how to get it | The session asks for a grant and signs up itself; it does not ask you to sign up, to think up an address or to paste the key |
+| 71 | Ask for the same first name for another service | The session takes the record from `list`; no dialog |
 
 Other operating systems:
 
@@ -463,6 +484,8 @@ Windows with a real Windows Hello (Windows 11 with a PIN, face or finger; under 
 What has already been checked in development:
 
 - Windows, 2026-12-11, on a Windows Server 2025 machine on Azure (no TPM, no Windows Hello) with the CI build: a test service installed and started; a request through `blindfold mcp` went to the queue, `blindfold pending` showed it, `blindfold approve --days 1` approved it with the test key, and the command got the value with `[bf://svc/token]` in its answer. After a restart of Windows the service was running by itself and the same command ran with the grant already given, nobody asked (step 68). The Credential Manager had nothing of Blindfold. Found there: a clean Windows has no Visual C++ runtime, and the program did not start until the runtime went inside it. Steps 63 and 64 on the same machine, with the owner's account under a basic-user token (`runas /trustlevel:0x20000`: the same account, the Administrators group deny-only, as an owner without administrator rights has): listing the service's folder and reading the key file were refused, opening the service's process to read its memory was refused (error 5), a memory dump was not made, and the service still served the account. The same checks with the full administrator token got the folder, the key file and the process: the limit «What it does not close» names. Not checked: a real Windows Hello key and signature (steps 62, 65, 66): the machine is Windows Server without a TPM, and Windows Hello is not offered there (`KeyCredentialManager.IsSupportedAsync` is false). The Hello services are installed on it, but with the policy that allows Hello without a security device, Settings still offered only a password: Windows Server does not set up a Windows Hello PIN for a local account. The policy was removed after the try. A real Hello signature needs Windows 10 or 11.
+
+- The kind of a value without a default, 2026-12-26, in test mode: `ask_owner` without `kind` was refused, the owner was not asked and no record appeared; with the default put back the end-to-end test fails. Not checked: steps 69–71, how a real session follows the new order.
 
 - Asking the owner and reading a request were passed in test mode: `ask_owner` with `kind: visible` stored the value visible to sessions, `personal` stored it hidden, an unknown kind was refused (end-to-end test); on the page with a test vault «Show» opened the pasted value and «Hide» closed it (step 57), and three requests (a command, a site, a sign-up) opened with their plain sentence (step 58). Not checked: the open typing of the real macOS dialog (step 55).
 

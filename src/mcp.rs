@@ -13,10 +13,13 @@ Rules:\n\
 - Each use needs the owner's grant for that exact destination. If there is none, the call is queued for the owner and you are told so: go on with other work and retry later. Do not look for another route to the same value.\n\
 - At the start of a task, call list, then request_grant once for everything the task will need, so the owner approves in one go before leaving.\n\
 - To put a secret where an app expects it, deliver it yourself instead of asking the owner to paste it: GitHub Actions is run with `gh secret set NAME -R owner/repo` and stdin; an env file on a server is run with stdin_text lines NAME={{bf://section/name}}; a platform API such as Coolify is http.\n\
+- The owner comes last. When the vault lacks a value, go in this order. First, list: the same value may be there under another name; do not ask for it again under a new one. Second, an account the task needs: sign up or sign in yourself (permit, generate for the password, web_fill, mail_code). Third, a key or a token the service issues: issue it in that account and take it with web_capture or with capture in http. Only then ask_owner, for what only the owner has: a key to an account you cannot get into, a fact you cannot look up.\n\
+- Do not ask the owner to sign up somewhere, to invent an address or to copy a password from an email. If a service mailed a password, use its password reset: mail_code opens the link, generate makes the new password.\n\
+- An open value (list shows it) you type into the page yourself, without web_fill and without a grant. If list shows several names or addresses, their labels and notes say what each is for: take the one that fits and name your choice in the report. If there is none, ask once with kind visible, under a general name such as bf://profile/email, not under the service's name.\n\
 - Signing up, accepting terms or an OAuth consent on a site: call permit first. An allowed answer is the owner's advance permission for that act on that site.\n\
 - A sign-in page in the app's built-in browser pane: Blindfold cannot fill it. Open that page in the owner's Chrome and use web_fill there.\n\
 - A code or a link sent to the owner's email: mail_code, if list shows a mailbox item. Without one, it stays the owner's step.\n\
-- When the owner has to add something himself (a key, a mailbox, keys that lie in files), send him to the Blindfold window, tab Records: the menu bar icon opens it. Do not give him terminal commands with flags.\n\
+- A mailbox and keys that lie in files are added by the owner himself: send him to the Blindfold window, tab Records: the menu bar icon opens it. Do not give him terminal commands with flags.\n\
 - Not handled here, still the owner's: CAPTCHAs, SMS codes, identity checks (document, selfie), paying by card, releases.";
 
 fn tools() -> Value {
@@ -134,11 +137,11 @@ fn tools() -> Value {
         },
         {
             "name": "ask_owner",
-            "description": "Ask the owner for a value you would otherwise ask them to paste into the chat. They type it into Blindfold's own box and it is stored under the reference. Say what kind of value it is: a secret and form data are typed hidden and stay hidden from you; a value that is not secret (an email address, a company name) is typed in the open, so the owner sees a typo, and you see it in list.",
-            "inputSchema": {"type": "object", "required": ["ref", "prompt"], "properties": {
+            "description": "The last resort: ask the owner for a value that only the owner has and that you cannot get yourself by a sign-up, a sign-in, generate or web_capture. This interrupts the owner. They type it into Blindfold's own box and it is stored under the reference. Say what kind of value it is: a secret and hidden form data are typed hidden and stay hidden from you; a value that is not secret (a person's name, an email address, a company name) is typed in the open, so the owner sees a typo, and you see it in list.",
+            "inputSchema": {"type": "object", "required": ["ref", "prompt", "kind"], "properties": {
                 "ref": {"type": "string"},
-                "prompt": {"type": "string", "description": "What the value is and where the owner finds it"},
-                "kind": {"type": "string", "enum": ["secret", "personal", "visible"], "description": "secret (default): a password, a key, a token. personal: the owner's or the company's form data hidden from you (IBAN, ID number). visible: a value that is not secret (an email address, a company name)"}
+                "prompt": {"type": "string", "description": "The owner sees this out of nowhere, so say, in the owner's language: which service (its name and site), what the value is, what the task needs it for, where to get it (the address of the page that shows it) and what it looks like"},
+                "kind": {"type": "string", "enum": ["secret", "personal", "visible"], "description": "visible: a value that is not secret (a person's name, an email address, a company name). personal: the owner's or the company's form data hidden from you (IBAN, ID number). secret: a password, a key, a token"}
             }}
         }
     ])
